@@ -1,0 +1,1119 @@
+diff --git a/sts2ai/decision_log.py b/sts2ai/decision_log.py
+index d7a75f6..f61304c 100644
+--- a/sts2ai/decision_log.py
++++ b/sts2ai/decision_log.py
+@@ -142,6 +142,19 @@ def candidates(state, acts):
+     return out
+ 
+ 
++def event_options(state):
++    """Every option shown on an event screen (also locked / not offered ones), with its text_key even when the
++    title still carries unresolved placeholders; offered = it is a legal choose_option (see actions.py)."""
++    from sts2ai.actions import BLOCKED_EVENT_OPTIONS
++
++    out = []
++    for o in state.get("options") or []:
++        e = _pick(o, ("index", "text_key", "title", "vars", "is_locked"))
++        e["offered"] = not o.get("is_locked") and o.get("text_key") not in BLOCKED_EVENT_OPTIONS
++        out.append(e)
++    return out
++
++
+ def is_ancient(state):
+     ctx = state.get("context") or {}
+     if str(ctx.get("room_type") or "").lower() == "ancient":
+@@ -250,6 +263,7 @@ class RunLogger:
+         )
+         if state.get("decision") == "event_choice":
+             rec["event_name"] = state.get("event_name")
++            rec["options_all"] = event_options(state)
+         if state.get("gold_earned") is not None:
+             rec["gold_earned"] = state.get("gold_earned")  # shown on the reward screen
+         if state.get("decision") == "card_select":
+diff --git a/sts2ai/fight_log.py b/sts2ai/fight_log.py
+new file mode 100644
+index 0000000..aa6acd0
+--- /dev/null
++++ b/sts2ai/fight_log.py
+@@ -0,0 +1,105 @@
++# -*- coding: utf-8 -*-
++"""Per-fight summary rows for generated runs (gen_decisions --combat solver|policy). Pure helpers, no engine.
++
++FightTracker.on_state() is fed every state the run reaches; a fight opens on the first combat_play of a
++Monster / Elite / Boss room and closes when the run leaves that room (won) or ends inside it (lost unless the
++run ended in victory). The solver counters on the open fight are bumped by the runner.
++"""
++
++from collections import defaultdict
++
++COMBAT_ROOMS = ("Monster", "Elite", "Boss")
++COUNTERS = (
++    "decisions",
++    "calls",
++    "searches",
++    "search_ms",
++    "fail",
++    "no_plan",
++    "unmappable",
++    "exec_err",
++    "fallback",
++    "time_limited",
++)
++
++
++def _hp(st):
++    pl = st.get("player") or {}
++    return pl.get("hp"), pl.get("max_hp")
++
++
++class FightTracker:
++    def __init__(self):
++        self.fights = []
++        self.cur = None
++        self.boss_n = defaultdict(int)
++
++    def on_state(self, st):
++        d = st.get("decision", "")
++        ctx = st.get("context") or {}
++        room = ctx.get("room_type")
++        key = (ctx.get("act"), ctx.get("floor"))
++        inroom = d in ("combat_play", "card_select") and room in COMBAT_ROOMS
++        if (
++            self.cur is not None
++            and (not inroom or key != self.cur["_k"])
++            and d != "game_over"
++        ):
++            self._close(st, True)
++        if d == "combat_play" and room in COMBAT_ROOMS and self.cur is None:
++            if room == "Boss":
++                self.boss_n[ctx.get("act")] += 1
++            hp, mhp = _hp(st)
++            self.cur = dict(
++                _k=key,
++                act=ctx.get("act"),
++                floor=ctx.get("floor"),
++                room=room,
++                boss_idx=self.boss_n[ctx.get("act")] if room == "Boss" else 0,
++                enemies=[e.get("id") or e.get("name") for e in st.get("enemies") or []][
++                    :6
++                ],
++                hp_in=hp,
++                max_hp=mhp,
++            )
++            self.cur.update({k: 0 for k in COUNTERS})
++
++    def bump(self, key, n=1):
++        if self.cur is not None:
++            self.cur[key] += n
++
++    def _close(self, st, win):
++        c = self.cur
++        c.pop("_k")
++        c["hp_out"] = _hp(st)[0]
++        c["win"] = win
++        self.fights.append(c)
++        self.cur = None
++
++    def finish(self, st, ok, victory):
++        """Run ended (st = last state). A fight still open ends with the run: won only on victory."""
++        if self.cur is not None:
++            self._close(st, bool(victory) if ok else None)
++            self.fights[-1]["ended_run"] = True
++
++    def summary(self):
++        """Run-level boss flags and solver totals."""
++
++        def beat(act, idx):
++            return any(
++                f["room"] == "Boss"
++                and f["act"] == act
++                and f["boss_idx"] == idx
++                and f["win"]
++                for f in self.fights
++            )
++
++        tot = {k: sum(f[k] for f in self.fights) for k in COUNTERS}
++        return {
++            "n_fights": len(self.fights),
++            "beat_act1_boss": beat(1, 1),
++            "beat_act2_boss": beat(2, 1),
++            "beat_act3_boss1": beat(3, 1),
++            "beat_act3_boss2": beat(3, 2),
++            "solver": tot,
++        }
+diff --git a/sts2ai/gen_decisions.py b/sts2ai/gen_decisions.py
+index a375d5a..c09e8fb 100644
+--- a/sts2ai/gen_decisions.py
++++ b/sts2ai/gen_decisions.py
+@@ -1,30 +1,192 @@
+ # -*- coding: utf-8 -*-
+-"""Play whole runs with a v2 checkpoint's policy and record the non-combat decisions (sts2ai.decision_log).
++"""Play whole runs and record the non-combat decisions (sts2ai.decision_log) plus a per-fight table.
+ 
+-Every run starts from start_run and plays to the end (no reload, no rewind). Combat and non-combat moves come
+-from the policy (sampled, or argmax with --greedy 1); at the five recorded decision kinds the move is replaced
+-with probability --explore_eps by a uniform pick among the legal options (combat is never explored).
+-Guards as evaluation (ppo.Actor._step: banned / no-op actions, repeat loop, max steps, act_cap 3).
+-Each worker process has its own CPU copy of the net and one engine.
++Every run starts from start_run and plays to the end (no reload, no rewind, no fork); only start_run, action and
++(--combat solver) teacher_action are sent to the engine.
+ 
+-Output (--out_dir): decisions.jsonl + runs.jsonl for normal runs, decisions_abnormal.jsonl + runs_abnormal.jsonl
+-for runs that ended abnormally. Needs STS2_CLI_ROOT pointing at a v2 engine (STS2_V2_STATE=1 is set by
+-importing ppo_fast2); STS2_OBS_RULES is set from the checkpoint config.
++Combat (--combat):
++  policy  every combat move from the policy (sampled, or argmax with --greedy 1).
++  solver  every multi-option combat move (combat_play and in-combat card_select) is asked of the engine's
++          true-information CombatSolver (teacher_action; profile / budget / DOP via --solver_profile /
++          --solver_budget_ms / --solver_dop). A failed / unmappable / engine-rejected solver move falls back to the
++          policy for that step and is counted; the next solver call then re-searches (reset).
++Non-combat moves come from the policy; at the five recorded decision kinds the move is replaced with probability
++--explore_eps by a uniform pick among the legal options. Removal is explored harder: at a shop where remove_card is
++legal it is picked with probability --explore_eps_remove, and at a removal card_select (shop or event) the card is a
++uniform pick with that probability; event choices use --explore_eps_event. Event records list every shown option
++(options_all, with text_key). The solver uses hidden information inside the engine; the records only carry
++the whitelisted visible view (decision_log.visible_view).
++
++Runs: index i in [--start, --start + --n); seed "<seed_prefix>_<i:07d>"; character = chars[i % len(chars)];
++or drawn from --char_weights; ascension drawn from --asc_mix (e.g. 10:0.7,5:0.2,0:0.1) with a per-index rng (or fixed --asc). Seeds with prefix
++acc_ are reserved for acceptance tests and refused unless --allow_acc_seeds 1.
++
++Workers: --procs P forks P workers (worker k takes the indices with i % P == k), or run one worker with
++--worker_id k --n_workers P (what launch scripts use). Each worker writes its own files into --out_dir:
++  w<k>_decisions_<part>.jsonl / w<k>_runs_<part>.jsonl   normal runs, a new part every --roll_runs runs and on restart
++  w<k>_decisions_abnormal.jsonl / w<k>_runs_abnormal.jsonl  runs that ended abnormally
++A run is complete when its run record is written (decisions first, then the run record): a restart in the same
++out_dir skips every index that has a run record in any w*_runs_*.jsonl; decision lines whose run_id has no run
++record belong to an interrupted run and must be dropped by the reader. A run whose engine cannot even start is not
++written (the index stays open); after 3 such runs in a row the worker exits with status 3. A file named STOP in out_dir makes workers
++exit after their current run. CombatSolver's own diagnostic log is off unless --solver_log 1; engine stderr is off
++unless --engine_log 1. Run records carry versions (engine / game identification, generator commit).
+ """
+ 
+ import argparse
++import glob
++import hashlib
+ import json
+ import multiprocessing as mp
+-import multiprocessing.util
+ import os
++import random
++import re
+ import time
+ 
+ import numpy as np
+ import torch
+ 
+ import sts2ai.decision_log as DL
++from sts2ai.fight_log import COMBAT_ROOMS, FightTracker
++
++_W = {}  # per-worker globals (actor, args)
++
++
++def parse_asc_mix(s):
++    """ "10:0.7,5:0.2,0:0.1" -> [(10, 0.7), (5, 0.2), (0, 0.1)] (weights renormalised)."""
++    out = []
++    for part in [p for p in s.split(",") if p.strip()]:
++        a, w = part.split(":")
++        out.append((int(a), float(w)))
++    tot = sum(w for _, w in out)
++    if not out or tot <= 0:
++        raise ValueError("bad --asc_mix %r" % s)
++    return [(a, w / tot) for a, w in out]
++
++
++def check_seed_prefix(prefix, allow_acc):
++    if ("%s_" % prefix).lower().startswith("acc_") and not allow_acc:
++        raise SystemExit(
++            "seed prefix %r is in the reserved acc_* range (acceptance only); "
++            "pass --allow_acc_seeds 1 to use it" % prefix
++        )
++
++
++def parse_char_weights(s):
++    """"Ironclad:1,Fool:2" -> [("Ironclad", 1/3), ("Fool", 2/3)]."""
++    out = [(n.strip(), float(w)) for n, w in (p.split(":") for p in s.split(",") if p.strip())]
++    tot = sum(w for _, w in out)
++    if not out or tot <= 0:
++        raise ValueError("bad --char_weights %r" % s)
++    return [(n, w / tot) for n, w in out]
++
++
++def _draw(mix, r):
++    acc = 0.0
++    for v, w in mix:
++        acc += w
++        if r < acc:
++            return v
++    return mix[-1][0]
++
++
++def task_for(i, prefix, chars, mix, asc_fixed, char_mix=None):
++    """(char, seed, asc, run_id, idx) of run index i: character drawn from char_mix (per-index rng) or rotated."""
++    if char_mix:
++        char = _draw(char_mix, random.Random("char|%s|%d" % (prefix, i)).random())
++    else:
++        char = chars[i % len(chars)]
++    if mix:
++        asc = _draw(mix, random.Random("asc|%s|%d" % (prefix, i)).random())
++    else:
++        asc = asc_fixed
++    seed = "%s_%07d" % (prefix, i)
++    return char, seed, asc, "%s_%s_A%d" % (seed, char, asc), i
++
++
++_IDX_RE = re.compile(r'"idx": (\d+)')
++
++
++def done_indices(out_dir):
++    """Run indices that already have a run record (normal or abnormal) in out_dir."""
++    done = set()
++    for p in glob.glob(os.path.join(out_dir, "w*_runs_*.jsonl")):
++        with open(p) as f:
++            for line in f:
++                m = _IDX_RE.search(line)
++                if m and line.endswith("}\n"):  # a torn last line of an interrupted write does not count
++                    done.add(int(m.group(1)))
++    return done
++
++
++class ShardWriter:
++    """Per-worker output files; normal runs roll to a new part every `roll` runs and on every restart."""
++
++    def __init__(self, out_dir, wid, roll):
++        self.out_dir, self.wid, self.roll = out_dir, wid, roll
++        parts = [
++            int(m.group(1))
++            for p in glob.glob(os.path.join(out_dir, "w%03d_runs_*.jsonl" % wid))
++            for m in [re.search(r"_runs_(\d+)\.jsonl$", p)]
++            if m
++        ]
++        self.part = max(parts) + 1 if parts else 0
++        self.n_in_part, self.files = 0, None
++        self.abn = {
++            k: open(os.path.join(out_dir, "w%03d_%s_abnormal.jsonl" % (wid, k)), "a")
++            for k in ("decisions", "runs")
++        }
++
++    def _open(self):
++        self.files = {
++            k: open(
++                os.path.join(
++                    self.out_dir, "w%03d_%s_%04d.jsonl" % (self.wid, k, self.part)
++                ),
++                "a",
++            )
++            for k in ("decisions", "runs")
++        }
++
++    def write(self, rr, recs):
++        if rr["abnormal"]:
++            files = self.abn
++        else:
++            if self.files is None:
++                self._open()
++            files = self.files
++        files["decisions"].write(
++            "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in recs)
++        )
++        files["decisions"].flush()
++        files["runs"].write(json.dumps(rr, ensure_ascii=False) + "\n")
++        files["runs"].flush()
++        if not rr["abnormal"]:
++            self.n_in_part += 1
++            if self.n_in_part >= self.roll:
++                self.close_part()
++                self.part += 1
+ 
+-_W = {}  # per-worker globals (actor, net, args)
++    def close_part(self):
++        if self.files is not None:
++            for f in self.files.values():
++                f.close()
++        self.files, self.n_in_part = None, 0
++
++    def close(self):
++        self.close_part()
++        for f in self.abn.values():
++            f.close()
++
++
++def engine_cpu(env):
++    """CPU seconds (user + sys) used so far by the env's engine process (0 when there is none)."""
++    try:
++        with open("/proc/%d/stat" % env.proc.pid) as f:
++            x = f.read().rsplit(")", 1)[1].split()
++        return (int(x[11]) + int(x[12])) / os.sysconf("SC_CLK_TCK")
++    except Exception:
++        return 0.0
+ 
+ 
+ def _make_actor_cls():
+@@ -41,14 +203,77 @@ def _make_actor_cls():
+     P.encode = enc
+ 
+     class LogActor(P.Actor):
+-        """ppo.Actor with a local Net2, full action probabilities, exploration and decision logging."""
++        """ppo.Actor with a local Net2, full action probabilities, exploration, decision logging and the solver."""
++
++        def setup(self, net, greedy, eps, eps_remove, eps_event, solver):
++            self.net, self.greedy_pol, self.eps, self.eps_remove = (
++                net,
++                greedy,
++                eps,
++                eps_remove,
++            )
++            self.eps_event = eps_event
++            self.solver = solver  # None or {"budget_ms": int}
++            self.prev, self.pending, self.log, self.rr, self.fl = (
++                None,
++                None,
++                None,
++                None,
++                None,
++            )
++            self.last_src, self.need_reset, self.solver_errs = None, True, []
+ 
+-        def setup(self, net, greedy, eps):
+-            self.net, self.greedy_pol, self.eps = net, greedy, eps
+-            self.prev, self.pending, self.log, self.rr = None, None, None, None
++        def _solver_pick(self, st, acts):
++            """Index of the solver's move in acts (appending a select_cards pick the action list lacks), or None."""
++            fl = self.fl
++            fl.bump("calls")
++            r = self.env.teacher_action(self.solver["budget_ms"], reset=self.need_reset)
++            self.need_reset = False
++            if r.get("searched"):
++                fl.bump("searches")
++                fl.bump("search_ms", int(r.get("search_ms") or 0))
++                fl.bump("time_limited", int(r.get("boundary") == "TimeLimit"))
++            if not r.get("action"):
++                err = str(r.get("error") or "")
++                fl.bump("no_plan" if err.startswith("no planned choice") else "fail")
++                if len(self.solver_errs) < 6 and err[:160] not in self.solver_errs:
++                    self.solver_errs.append(err[:160])
++                return None
++            cand = {"action": r["action"]}
++            if r.get("args"):
++                cand["args"] = r["args"]
++            if cand in acts:
++                return acts.index(cand)
++            if cand["action"] == "select_cards" and st.get("decision") == "card_select":
++                acts.append(
++                    cand
++                )  # legal_actions samples subsets; the engine checks the solver's pick itself
++                return len(acts) - 1
++            fl.bump("unmappable")
++            return None
+ 
+         @torch.no_grad()
+         def _policy(self, obs, greedy):
++            st, acts = last["state"], last["acts"]
++            ctx = st.get("context") or {}
++            d = st.get("decision")
++            kind, src = DL.classify(st, self.prev)
++            combat = (
++                kind is None
++                and d in ("combat_play", "card_select")
++                and ctx.get("room_type") in COMBAT_ROOMS
++            )
++            self.last_src = None
++            if combat:
++                self.fl.bump("decisions")
++                if self.solver is not None:
++                    k = self._solver_pick(st, acts)
++                    if k is not None:
++                        self.last_src = "solver"
++                        return k, 0.0, 0.0
++                    self.need_reset = True
++                    self.fl.bump("fallback")
++                self.last_src = "policy"
+             x = [torch.from_numpy(obs[k]).unsqueeze(0) for k in OBS_KEYS2]
+             n_tok = max(int((obs["tg"] < self.g2).sum()), 1)
+             for i, k in enumerate(
+@@ -57,7 +282,6 @@ def _make_actor_cls():
+                 if k in ("tg", "ti", "tf"):
+                     x[i] = x[i][:, :n_tok]
+             logits, v = self.net(*x)
+-            st, acts = last["state"], last["acts"]
+             n = min(len(acts), logits.shape[1])
+             p = torch.softmax(logits[0, :n].float(), 0).numpy().astype(np.float64)
+             p /= p.sum()
+@@ -65,28 +289,55 @@ def _make_actor_cls():
+                 pol = int(np.argmax(p))
+             else:
+                 pol = int(self.rr.choices(range(n), weights=p.tolist())[0])
+-            kind, src = DL.classify(st, self.prev)
+-            a, expl = pol, False
++            a, expl, esrc = pol, False, None
+             if kind is not None:
+-                e = DL.explore_pick(self.rr, n, self.eps)
+-                if e is not None:
+-                    a, expl = e, True
+-                self.pending = (st, kind, src, acts[:n], p, a, pol, expl)
++                rm = [j for j in range(n) if acts[j]["action"] == "remove_card"]
++                if kind == "shop" and rm and self.rr.random() < self.eps_remove:
++                    a, expl, esrc = rm[0], True, "remove"
++                elif kind == "remove":
++                    e = DL.explore_pick(self.rr, n, self.eps_remove)
++                    if e is not None:
++                        a, expl, esrc = e, True, "remove"
++                elif kind == "event":
++                    e = DL.explore_pick(self.rr, n, self.eps_event)
++                    if e is not None:
++                        a, expl, esrc = e, True, "event"
++                else:
++                    e = DL.explore_pick(self.rr, n, self.eps)
++                    if e is not None:
++                        a, expl, esrc = e, True, "eps"
++                self.pending = (st, kind, src, acts[:n], p, a, pol, expl, esrc)
+             return a, 0.0, float(v[0])
+ 
+         def play(self, seed, char, asc, run_id):
+             from sts2ai.death_rec import DeathRec
+ 
+-            t0 = time.monotonic()
++            t0, p0 = time.monotonic(), time.process_time()
+             self.env.character, self.asc, self.in_eval = char, asc, True
+             self.rr = DL.run_rng(seed, char)
+             self.log = DL.RunLogger(run_id, seed, char, asc)
+-            self.prev, self.pending = None, None
++            self.fl = FightTracker()
++            self.solver_errs = []
++            self.prev, self.pending, self.need_reset = None, None, True
++            pid0 = self.env.proc.pid if self.env.proc is not None else None
++            c0 = engine_cpu(self.env)
++            meter = {}
++
++            def cpu_now():
++                pid = self.env.proc.pid if self.env.proc is not None else None
++                return (
++                    (engine_cpu(self.env) - (c0 if pid == pid0 else 0.0))
++                    + time.process_time()
++                    - p0
++                )
++
+             try:
+                 self._start(seed)
+             except RuntimeError:
+-                return self.log, {"status": "crash:start"}, {}, time.monotonic() - t0, None
++                meter.update(cpu=cpu_now(), wall=time.monotonic() - t0)
++                return self.log, {"status": "crash:start"}, {}, meter, None
+             self.log.on_state(self.state)
++            self.fl.on_state(self.state)
+             self.rec = DeathRec(self.state)
+             deadline = t0 + _W["args"].run_secs
+             while True:
+@@ -96,8 +347,12 @@ def _make_actor_cls():
+                 if self.ep_steps > n0:  # accepted step
+                     kind, src = DL.classify(st, self.prev)
+                     if self.pending is not None:
+-                        ps, pk, psrc, pacts, pp, pa, ppol, pexpl = self.pending
+-                        drec = self.log.decision(ps, pk, psrc, pacts, pp, pa, ppol, pexpl, n0)
++                        ps, pk, psrc, pacts, pp, pa, ppol, pexpl, pesrc = self.pending
++                        drec = self.log.decision(
++                            ps, pk, psrc, pacts, pp, pa, ppol, pexpl, n0
++                        )
++                        if pesrc:
++                            drec["explore_src"] = pesrc
+                         self.log.after(drec, self.state)
+                     elif kind is not None:
+                         self.log.forced[kind] += 1
+@@ -121,75 +376,256 @@ def _make_actor_cls():
+                     }
+                     if not done:
+                         self.log.on_state(self.state)
++                        self.fl.on_state(self.state)
++                elif (
++                    self.last_src == "solver" and not done
++                ):  # the engine rejected the solver's move
++                    self.fl.bump("exec_err")
++                    self.need_reset = True
+                 if not done and time.monotonic() > deadline:
+                     done, info = True, {"status": "run_timeout", "clear": False}
+                 if done:
+-                    death = (
+-                        self.rec.finish(info, self.state)
+-                        if info.get("status") == "ok"
+-                        else {}
+-                    )
+-                    if info.get("status") != "ok":
++                    ok = info.get("status") == "ok"
++                    death = self.rec.finish(info, self.state) if ok else {}
++                    self.fl.finish(self.state or st, ok, info.get("victory"))
++                    meter.update(cpu=cpu_now(), wall=time.monotonic() - t0)
++                    if not ok:
+                         self.env.close()
+                     self.rec = None
+-                    return self.log, info, death, time.monotonic() - t0, self.state
++                    return self.log, info, death, meter, self.state
+ 
+     return LogActor
+ 
+ 
+-def init_worker(ckpt, greedy, eps, reuse, timeout, args):
++def init_worker(wid, a):
+     torch.set_num_threads(1)
+-    os.nice(19)
++    if a.nice:
++        os.nice(a.nice)
+     from sts2ai.model2 import Net2, load2
+     from sts2ai.obs2 import G2
+ 
+-    ck = torch.load(ckpt, map_location="cpu")
++    ck = torch.load(a.ckpt, map_location="cpu", weights_only=False)
+     net = Net2(**ck["cfg"]) if "cfg" in ck else Net2()
+     load2(net, ck["net"])
+     net.train(False)
+     del ck
+-    wid = (mp.current_process()._identity or (0,))[0]
+-    actor = _make_actor_cls()(wid, 3, reuse)  # act_cap 3 as the v2 trainers / eval
+-    actor.env.reuse_runs, actor.env.timeout = reuse, timeout
++    actor = _make_actor_cls()(wid, 3, a.reuse)  # act_cap 3 as the v2 trainers / eval
++    solver = None
++    if a.combat == "solver":
++        from sts2ai.teacher_env import TeacherEnv
++
++        timeout = max(a.timeout, a.solver_budget_ms / 1000.0 * 8 + 120)
++        actor.env = TeacherEnv(
++            reuse_runs=a.reuse,
++            timeout=timeout,
++            stderr_path=os.path.join(a.out_dir, "logs", "engine_w%03d.err" % wid) if a.engine_log else None,
++        )
++        solver = {"budget_ms": a.solver_budget_ms}
++    else:
++        actor.env.reuse_runs, actor.env.timeout = a.reuse, a.timeout
+     actor.g2 = G2
+-    actor.setup(net, greedy, eps)
+-    _W.update(actor=actor, args=args)
+-    mp.util.Finalize(actor, actor.env.close, exitpriority=10)
++    actor.setup(net, bool(a.greedy), a.explore_eps, a.explore_eps_remove, a.explore_eps_event, solver)
++    _W.update(actor=actor, args=a)
++    return actor
++
++
++_MD5 = {}
+ 
+ 
+-def play_task(task):
+-    char, seed, asc, run_id = task
++def _md5(path):
++    if path not in _MD5:
++        try:
++            with open(path, "rb") as f:
++                _MD5[path] = hashlib.md5(f.read()).hexdigest()
++        except OSError:
++            _MD5[path] = "UNKNOWN"
++    return _MD5[path]
++
++
++def gen_commit(a):
++    """--gen_commit, else the GEN_COMMIT file next to the sts2ai package (written at deploy time), else UNKNOWN."""
++    if a.gen_commit:
++        return a.gen_commit
++    p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "GEN_COMMIT")
++    try:
++        with open(p) as f:
++            return f.read().strip() or "UNKNOWN"
++    except OSError:
++        return "UNKNOWN"
++
++
++def versions(a, env):
++    """Engine / game identification for the run record. The headless engine has no game release string of its own:
++    game_* are sts2.dll assembly metadata reported in the engine's ready line (UNKNOWN when absent)."""
++    root = os.environ.get("STS2_TEACHER_CLI_ROOT" if a.combat == "solver" else "STS2_CLI_ROOT", "")
++    ready = getattr(env, "ready_info", None) or {}
++    return {
++        "engine_root": root,
++        "engine_cli_version": ready.get("version", "UNKNOWN"),
++        "game_assembly_version": ready.get("game_assembly_version", "UNKNOWN"),
++        "game_informational_version": ready.get("game_informational_version", "UNKNOWN"),
++        "engine_dll_md5": _md5(os.path.join(root, "src", "Sts2Headless", "bin", "Release", "net9.0",
++                                            "Sts2Headless.dll")),
++        "sts2_dll_md5": _md5(os.path.join(root, "lib", "sts2.dll")),
++        "gen_commit": gen_commit(a),
++    }
++
++
++def play_task(task, a):
++    char, seed, asc, run_id, idx = task
+     actor = _W["actor"]
+     try:
+-        log, info, death, secs, last = actor.play(seed, char, asc, run_id)
++        log, info, death, meter, last = actor.play(seed, char, asc, run_id)
+     except Exception as e:  # worker-side failure: abnormal run, fresh engine next time
+         actor.env.close()
+         actor.state = None
+         log = actor.log or DL.RunLogger(run_id, seed, char, asc)
+-        info, death, secs, last = {"status": "crash:worker %r" % (e,)}, {}, 0.0, None
+-    rr = DL.run_record(log, info, death, secs, actor.ep_steps, last)
+-    rr["worker"] = actor.wid
++        info, death, meter, last = {"status": "crash:worker %r" % (e,)}, {}, {}, None
++        if actor.fl is not None:
++            actor.fl.finish({}, False, False)
++    rr = DL.run_record(log, info, death, meter.get("wall", 0.0), actor.ep_steps, last)
++    fl = actor.fl or FightTracker()
++    rr.update(fl.summary())
++    rr.update(
++        idx=idx,
++        worker=actor.wid,
++        combat=a.combat,
++        cpu_s=round(meter.get("cpu", 0.0), 2),
++        wall_s=round(meter.get("wall", 0.0), 2),
++        fights=fl.fights,
++        solver_errors=actor.solver_errs,
++        versions=versions(a, actor.env),
++        settings={
++            "profile": a.solver_profile,
++            "budget_ms": a.solver_budget_ms,
++            "dop": a.solver_dop,
++            "explore_eps": a.explore_eps,
++            "explore_eps_remove": a.explore_eps_remove,
++            "explore_eps_event": a.explore_eps_event,
++            "char_weights": a.char_weights,
++            "asc_mix": a.asc_mix,
++            "greedy": a.greedy,
++            "ckpt": a.ckpt,
++        },
++    )
+     return rr, log.records
+ 
+ 
++def worker_main(a, wid, n_workers):
++    actor = init_worker(wid, a)
++    chars = [c for c in a.chars.split(",") if c]
++    mix = parse_asc_mix(a.asc_mix) if a.asc_mix else None
++    char_mix = parse_char_weights(a.char_weights) if a.char_weights else None
++    done = done_indices(a.out_dir)
++    first = a.start + (wid - a.start) % n_workers
++    todo = (i for i in range(first, a.start + a.n, n_workers) if i not in done)  # lazy: --n may be huge
++    w = ShardWriter(a.out_dir, wid, a.roll_runs)
++    t0 = time.monotonic()
++    print(
++        "W%d start (%d already done in out_dir)" % (wid, len(done)),
++        flush=True,
++    )
++    n, stopped, start_fail = 0, False, 0
++    for i in todo:
++        if os.path.exists(os.path.join(a.out_dir, "STOP")) or (
++            a.max_secs and time.monotonic() - t0 > a.max_secs
++        ):
++            stopped = True
++            break
++        rr, recs = play_task(task_for(i, a.seed_prefix, chars, mix, a.asc, char_mix), a)
++        if rr["status"] == "crash:start":  # engine cannot start a run: do not burn the index, give up after 3
++            start_fail += 1
++            print("W%d engine cannot start %s (%d in a row)" % (wid, rr["run_id"], start_fail), flush=True)
++            if start_fail >= 3:
++                stopped = True
++                break
++            continue
++        start_fail = 0
++        w.write(rr, recs)
++        n += 1
++        s = rr["solver"]
++        print(
++            "W%d RUN %d %s %s %s act=%s floor=%s fights=%d calls=%d fail=%d fb=%d cpu=%.0fs wall=%.0fs"
++            % (
++                wid,
++                n,
++                rr["run_id"],
++                rr["status"],
++                "WIN" if rr["victory"] else rr["end_kind"],
++                rr["end_act"],
++                rr["end_floor"],
++                rr["n_fights"],
++                s["calls"],
++                s["fail"],
++                s["fallback"],
++                rr["cpu_s"],
++                rr["wall_s"],
++            ),
++            flush=True,
++        )
++    w.close()
++    actor.env.close()
++    if not stopped:  # every index of this worker has a run record: launch watchdogs do not restart it
++        open(os.path.join(a.out_dir, "logs", "w%03d.finished" % wid), "w").close()
++    print("W%d DONE %d runs %.0fs" % (wid, n, time.monotonic() - t0), flush=True)
++    if start_fail >= 3:
++        raise SystemExit(3)
++
++
+ def main():
+     ap = argparse.ArgumentParser()
+     ap.add_argument("--ckpt", required=True)
+     ap.add_argument(
+         "--chars",
+         default="Ironclad",
+-        help="comma list, e.g. Ironclad,Silent,Defect,Regent,Necrobinder,Fool",
++        help="comma list, e.g. Ironclad,Silent,Defect,Regent,Necrobinder,Fool (rotated by run index)",
++    )
++    ap.add_argument(
++        "--asc", type=int, default=0, help="ascension when --asc_mix is empty"
++    )
++    ap.add_argument(
++        "--asc_mix", default="", help="e.g. 10:0.7,5:0.2,0:0.1 (per-run draw)"
++    )
++    ap.add_argument(
++        "--n",
++        type=int,
++        default=20,
++        help="number of run indices (total, all characters)",
+     )
+-    ap.add_argument("--asc", type=int, default=0)
+-    ap.add_argument("--n", type=int, default=20, help="runs per character")
+     ap.add_argument(
+         "--start",
+         type=int,
+         default=0,
+         help="first run index (seed = <seed_prefix>_<index>)",
+     )
+-    ap.add_argument("--seed_prefix", default="dlog")
+-    ap.add_argument("--procs", type=int, default=4)
++    ap.add_argument("--seed_prefix", default="gen")
++    ap.add_argument("--allow_acc_seeds", type=int, default=0)
++    ap.add_argument(
++        "--procs",
++        type=int,
++        default=4,
++        help="workers forked here (ignored with --worker_id)",
++    )
++    ap.add_argument(
++        "--worker_id",
++        type=int,
++        default=-1,
++        help="run only this worker (with --n_workers)",
++    )
++    ap.add_argument("--n_workers", type=int, default=0)
++    ap.add_argument("--combat", choices=("solver", "policy"), default="solver")
++    ap.add_argument(
++        "--engine",
++        default="",
++        help="engine root (STS2_TEACHER_CLI_ROOT / STS2_CLI_ROOT)",
++    )
++    ap.add_argument(
++        "--solver_profile",
++        default="Medium",
++        choices=("Low", "Medium", "High", "VeryHigh"),
++    )
++    ap.add_argument("--solver_budget_ms", type=int, default=3000)
++    ap.add_argument("--solver_dop", type=int, default=1)
+     ap.add_argument(
+         "--greedy",
+         type=int,
+@@ -197,6 +633,13 @@ def main():
+         help="1: argmax policy, 0: sample from the policy",
+     )
+     ap.add_argument("--explore_eps", type=float, default=0.3)
++    ap.add_argument("--explore_eps_remove", type=float, default=0.6)
++    ap.add_argument("--explore_eps_event", type=float, default=0.5, help="exploration at event choices")
++    ap.add_argument("--char_weights", default="", help="e.g. Ironclad:1,Silent:1,Fool:2 (per-run draw; "
++                    "overrides the --chars rotation)")
++    ap.add_argument("--solver_log", type=int, default=0, help="1: keep CombatSolver's own diagnostic log "
++                    "(out_dir/teacher_logs, up to 4 MB per engine process)")
++    ap.add_argument("--gen_commit", default="", help="generator commit for the run record (default: GEN_COMMIT file)")
+     ap.add_argument(
+         "--reuse",
+         type=int,
+@@ -204,99 +647,67 @@ def main():
+         help="runs per engine process before it is recycled",
+     )
+     ap.add_argument(
+-        "--timeout", type=float, default=60.0, help="seconds per engine call"
++        "--timeout",
++        type=float,
++        default=60.0,
++        help="seconds per engine call (solver: at least budget*8+120 s)",
+     )
+     ap.add_argument(
+         "--run_secs",
+         type=float,
+         default=1800.0,
+-        help="wall-clock cap per run (then abnormal run_timeout)",
++        help="wall-clock cap per run (then abnormal)",
+     )
+     ap.add_argument(
+         "--max_secs",
+         type=float,
+         default=0,
+-        help="stop handing out new runs after this many seconds (0 = off)",
++        help="stop starting new runs after this many seconds",
+     )
++    ap.add_argument(
++        "--roll_runs", type=int, default=500, help="normal runs per output part file"
++    )
++    ap.add_argument(
++        "--nice",
++        type=int,
++        default=19,
++        help="niceness increment of the workers (engines inherit)",
++    )
++    ap.add_argument("--engine_log", type=int, default=0, help="1: engine stderr to out_dir/logs (verbose)")
+     ap.add_argument("--out_dir", required=True)
+     a = ap.parse_args()
+-    ck = torch.load(a.ckpt, map_location="cpu")
++    check_seed_prefix(a.seed_prefix, a.allow_acc_seeds)
++    if a.asc_mix:
++        parse_asc_mix(a.asc_mix)
++    if a.char_weights:
++        parse_char_weights(a.char_weights)
++    ck = torch.load(a.ckpt, map_location="cpu", weights_only=False)
+     if (ck.get("cfg") or {}).get("rules"):
+         os.environ["STS2_OBS_RULES"] = (
+             "1"  # read by obs2 at import (workers import it after fork)
+         )
+     del ck
+-    os.makedirs(a.out_dir, exist_ok=True)
+-    chars = [c for c in a.chars.split(",") if c]
+-    tasks = [
+-        (
+-            c,
+-            "%s_%05d" % (a.seed_prefix, i),
+-            a.asc,
+-            "%s_%s_A%d_%05d" % (a.seed_prefix, c, a.asc, i),
+-        )
+-        for i in range(a.start, a.start + a.n)
+-        for c in chars
+-    ]
+-    files = {
+-        k: open(os.path.join(a.out_dir, k + ".jsonl"), "a")
+-        for k in ("decisions", "runs", "decisions_abnormal", "runs_abnormal")
+-    }
+-    t0 = time.monotonic()
+-    ctx = mp.get_context("fork")
+-    pool = ctx.Pool(
+-        a.procs,
+-        initializer=init_worker,
+-        initargs=(a.ckpt, bool(a.greedy), a.explore_eps, a.reuse, a.timeout, a),
+-        maxtasksperchild=None,
+-    )
+-    pending = list(reversed(tasks))
+-    inflight, done_n = [], 0
+-    while pending or inflight:
+-        while (
+-            pending
+-            and len(inflight) < a.procs
+-            and not (a.max_secs and time.monotonic() - t0 > a.max_secs)
+-        ):
+-            inflight.append(pool.apply_async(play_task, (pending.pop(),)))
+-        if not inflight:
+-            break
+-        time.sleep(0.5)
+-        for r in [r for r in inflight if r.ready()]:
+-            inflight.remove(r)
+-            rr, recs = r.get()
+-            sfx = "_abnormal" if rr["abnormal"] else ""
+-            for rec in recs:
+-                files["decisions" + sfx].write(
+-                    json.dumps(rec, ensure_ascii=False) + "\n"
+-                )
+-            files["runs" + sfx].write(json.dumps(rr, ensure_ascii=False) + "\n")
+-            for f in files.values():
+-                f.flush()
+-            done_n += 1
+-            print(
+-                "RUN %d/%d %s %s %s floor=%s/%s %.0fs"
+-                % (
+-                    done_n,
+-                    len(tasks),
+-                    rr["run_id"],
+-                    rr["status"],
+-                    "WIN" if rr["victory"] else rr["end_kind"],
+-                    rr["end_act"],
+-                    rr["end_floor"],
+-                    rr["secs"],
+-                ),
+-                flush=True,
+-            )
+-    pool.close()  # workers exit normally; their finalizers close the engines
+-    pool.join()
+-    for f in files.values():
+-        f.close()
+-    print(
+-        "DONE %d runs %.0fs (not started: %d)"
+-        % (done_n, time.monotonic() - t0, len(pending)),
+-        flush=True,
++    os.makedirs(os.path.join(a.out_dir, "logs"), exist_ok=True)
++    if a.engine:
++        os.environ["STS2_TEACHER_CLI_ROOT"] = a.engine
++        os.environ["STS2_CLI_ROOT"] = a.engine
++    os.environ["STS2_TEACHER_PROFILE"] = a.solver_profile
++    os.environ["STS2_TEACHER_DOP"] = str(a.solver_dop)
++    os.environ["STS2_TEACHER_LOG_DIR"] = os.path.join(a.out_dir, "teacher_logs")
++    os.environ["STS2_TEACHER_SOLVER_LOG"] = "1" if a.solver_log else "0"
++    os.environ["STS2_TEACHER_NICE"] = (
++        "0"  # engines inherit the worker's niceness (--nice)
+     )
++    os.environ.setdefault("STS2_COMPACT_STATE", "1")
++    if a.worker_id >= 0:
++        worker_main(a, a.worker_id, max(a.n_workers, a.worker_id + 1))
++        return
++    ctx = mp.get_context("fork")
++    ps = [ctx.Process(target=worker_main, args=(a, k, a.procs)) for k in range(a.procs)]
++    for p in ps:
++        p.start()
++    for p in ps:
++        p.join()
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/sts2ai/teacher_env.py b/sts2ai/teacher_env.py
+index bc312f8..a495571 100644
+--- a/sts2ai/teacher_env.py
++++ b/sts2ai/teacher_env.py
+@@ -44,7 +44,7 @@ class TeacherEnv(Sts2Env):
+             stderr=self._stderr_f or subprocess.DEVNULL,
+             text=True,
+             bufsize=1,
+-            preexec_fn=lambda: os.nice(19),
++            preexec_fn=lambda: os.nice(int(os.environ.get("STS2_TEACHER_NICE", "19"))),
+         )
+         self._q = queue.Queue()
+         out, q = self.proc.stdout, self._q
+@@ -58,6 +58,7 @@ class TeacherEnv(Sts2Env):
+         ready = self._read()
+         if ready.get("type") != "ready":
+             raise EngineError("bad init: %r" % (ready,))
++        self.ready_info = ready
+ 
+     def _send(self, cmd):
+         if cmd.get("cmd") == "teacher_action":
+diff --git a/sts2ai/test_gen_solver.py b/sts2ai/test_gen_solver.py
+new file mode 100644
+index 0000000..de391dc
+--- /dev/null
++++ b/sts2ai/test_gen_solver.py
+@@ -0,0 +1,131 @@
++# -*- coding: utf-8 -*-
++"""Offline tests of the generator helpers (no engine): python -m sts2ai.test_gen_solver"""
++
++import json
++import os
++import tempfile
++from collections import Counter
++
++from sts2ai import gen_decisions as G
++from sts2ai.fight_log import FightTracker
++
++
++def test_acc_seeds_refused():
++    for p in ("acc", "ACC", "acc_x"):
++        try:
++            G.check_seed_prefix(p, 0)
++        except SystemExit:
++            pass
++        else:
++            raise AssertionError(p)
++        G.check_seed_prefix(p, 1)
++    for p in ("gen", "accel", "x_acc"):
++        G.check_seed_prefix(p, 0)
++
++
++def test_asc_mix_and_rotation():
++    mix = G.parse_asc_mix("10:0.7,5:0.2,0:0.1")
++    chars = ["Ironclad", "Silent", "Defect"]
++    ts = [G.task_for(i, "gen", chars, mix, 0) for i in range(3000)]
++    asc = Counter(t[2] for t in ts)
++    assert abs(asc[10] / 3000 - 0.7) < 0.04 and abs(asc[5] / 3000 - 0.2) < 0.04, asc
++    assert Counter(t[0] for t in ts) == {c: 1000 for c in chars}
++    assert ts[7][1] == "gen_0000007" and ts[7][3] == "gen_0000007_Silent_A%d" % ts[7][2]
++    assert ts == [
++        G.task_for(i, "gen", chars, mix, 0) for i in range(3000)
++    ]  # deterministic per index
++    assert G.task_for(5, "gen", chars, None, 3)[2] == 3
++
++
++def test_char_weights():
++    cm = G.parse_char_weights("Ironclad:1,Silent:1,Defect:1,Regent:1,Necrobinder:1,Fool:2")
++    ts = [G.task_for(i, "gen", ["x"], None, 0, cm) for i in range(7000)]
++    c = Counter(t[0] for t in ts)
++    assert abs(c["Fool"] / 7000 - 2 / 7) < 0.02 and abs(c["Silent"] / 7000 - 1 / 7) < 0.015, c
++    assert ts[3][3].startswith("gen_0000003_%s_A0" % ts[3][0])
++
++
++def test_event_options_all():
++    from sts2ai import decision_log as DL
++
++    st = {"decision": "event_choice", "context": {"act": 1, "floor": 5, "room_type": "Event"},
++          "options": [{"index": 0, "text_key": "E.pages.A.options.X", "title": "Gain {Gold} gold"},
++                      {"index": 1, "text_key": "E.pages.A.options.Y", "title": "Y", "is_locked": True},
++                      {"index": 2, "text_key": "TRIAL.pages.REJECT.options.DOUBLE_DOWN", "title": "Z"}]}
++    o = DL.event_options(st)
++    assert [x["text_key"] for x in o] == [x["text_key"] for x in st["options"]]
++    assert [x["offered"] for x in o] == [True, False, False] and o[0]["title"] == "Gain {Gold} gold"
++
++
++def test_shards_and_resume():
++    d = tempfile.mkdtemp()
++    w = G.ShardWriter(d, 1, 2)
++    for i in range(5):
++        rr = {"idx": i, "run_id": "r%d" % i, "abnormal": i == 3}
++        w.write(rr, [{"run_id": "r%d" % i}])
++    w.close()
++    names = sorted(os.listdir(d))
++    assert names == [
++        "w001_decisions_0000.jsonl",
++        "w001_decisions_0001.jsonl",
++        "w001_decisions_abnormal.jsonl",
++        "w001_runs_0000.jsonl",
++        "w001_runs_0001.jsonl",
++        "w001_runs_abnormal.jsonl",
++    ], names
++    with open(os.path.join(d, "w001_runs_0001.jsonl"), "a") as f:
++        f.write('{"idx": 9')  # torn line
++    assert G.done_indices(d) == {0, 1, 2, 3, 4}
++    w = G.ShardWriter(d, 1, 2)  # restart: new part, never appends after a torn line
++    w.write({"idx": 7, "run_id": "r7", "abnormal": False}, [])
++    w.close()
++    assert os.path.exists(os.path.join(d, "w001_runs_0002.jsonl"))
++    assert json.loads(open(os.path.join(d, "w001_runs_0002.jsonl")).read())["idx"] == 7
++
++
++def _st(dec, act, floor, room, hp=50, enemies=("A",)):
++    return {
++        "decision": dec,
++        "context": {"act": act, "floor": floor, "room_type": room},
++        "player": {"hp": hp, "max_hp": 80},
++        "enemies": [{"id": e} for e in enemies],
++    }
++
++
++def test_fight_tracker():
++    ft = FightTracker()
++    ft.on_state(_st("map_select", 1, 1, "Map"))
++    ft.on_state(_st("combat_play", 1, 2, "Monster", 50))
++    ft.bump("calls", 3)
++    ft.on_state(_st("card_select", 1, 2, "Monster", 45))
++    ft.on_state(_st("card_reward", 1, 2, "Monster", 40))
++    ft.on_state(_st("combat_play", 1, 16, "Boss", 60, ("BOSS1",)))
++    ft.on_state(_st("map_select", 2, 1, "Map", 55))
++    ft.on_state(_st("combat_play", 3, 16, "Boss", 70))
++    ft.on_state(_st("card_reward", 3, 16, "Boss", 30))
++    ft.on_state(_st("combat_play", 3, 17, "Boss", 30))
++    ft.finish(_st("game_over", 3, 17, "Boss", 0), True, False)
++    f = ft.fights
++    assert [x["win"] for x in f] == [True, True, True, False]
++    assert (
++        f[0]["hp_in"] == 50
++        and f[0]["hp_out"] == 40
++        and f[0]["calls"] == 3
++        and f[0]["enemies"] == ["A"]
++    )
++    assert [x["boss_idx"] for x in f] == [0, 1, 1, 2] and f[-1].get("ended_run")
++    s = ft.summary()
++    assert (
++        s["beat_act1_boss"]
++        and not s["beat_act2_boss"]
++        and s["beat_act3_boss1"]
++        and not s["beat_act3_boss2"]
++    )
++    assert s["solver"]["calls"] == 3 and s["n_fights"] == 4
++
++
++if __name__ == "__main__":
++    for name, fn in sorted(globals().items()):
++        if name.startswith("test_") and callable(fn):
++            fn()
++            print("ok", name)

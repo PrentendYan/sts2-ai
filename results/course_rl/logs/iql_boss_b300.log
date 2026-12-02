@@ -1,0 +1,13 @@
+14:14:06 loaded ds rows 3164281 states 17445526 train 2541705 val 307223 (9 s)
+/course_rl/code/sts2ai/course/train.py:304: RuntimeWarning: overflow encountered in exp
+  w = np.exp(a.beta * adv)
+14:14:38 adv {'mean': -0.01003622729331255, 'std': 0.038210365921258926, 'q01': -0.12844640016555786, 'q99': 0.09036608785390854} w {'mean': 4.540106296539307, 'max': 20.0, 'clipped_share': 0.1833489724417271, 'ess_share': 0.25575655698776245}
+14:19:23 policy ep 0 train 0.6454 val weighted nll 0.5304
+14:24:05 policy ep 1 train 0.5194 val weighted nll 0.5122
+14:28:46 policy ep 2 train 0.5049 val weighted nll 0.5031
+14:33:27 policy ep 3 train 0.4970 val weighted nll 0.4981
+14:38:09 policy ep 4 train 0.4871 val weighted nll 0.4929
+14:42:50 policy ep 5 train 0.4847 val weighted nll 0.4895
+14:47:30 policy ep 6 train 0.4792 val weighted nll 0.4885
+14:52:11 policy ep 7 train 0.4767 val weighted nll 0.4874
+14:52:11 done /course_rl/runs/iql_boss_b300 38.2 min

@@ -1,0 +1,7 @@
+{
+ "score": "mean(P(b1), P(b2), P(b3a), P(win))",
+ "n_params": 173061,
+ "train_rows": 310775,
+ "runs": 14730,
+ "epochs": 5
+}

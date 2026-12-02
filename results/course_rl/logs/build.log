@@ -1,0 +1,11 @@
+08:28:45 loaded runs 97291 rows 3164281 dropped {}
+08:29:13 rows in sets 3164281, kept (db policy, valid ci) 3164281
+08:29:30 chunk 0 / 792
+08:29:38 chunk 100 / 792
+08:29:47 chunk 200 / 792
+08:29:55 chunk 300 / 792
+08:30:04 chunk 400 / 792
+08:30:12 chunk 500 / 792
+08:30:20 chunk 600 / 792
+08:30:28 chunk 700 / 792
+08:32:02 done {"runs_loaded": 97291, "ancient_skipped_runs": 1, "drop": {}, "db_by_set": {"r0|None": 343056, "r1|explore": 1066817, "r1|policy": 1596772, "r1h|explore": 4712, "r1h|policy": 7324, "r1h2|explore": 58307, "r1h2|policy": 87293}, "rows_kept": 3164281, "cand_states": 17445526, "runs_kept": 97291, "runs_by_split": {"train": 78247, "inner_val": 9396, "test": 9648}, "vocab": 1297, "sets": ["r0", "r1", "r1h", "r1h2", "r1h2new", "r1hnew", "r1new"], "L_MAX": 96, "n_scal": 49}

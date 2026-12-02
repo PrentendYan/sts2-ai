@@ -1,0 +1,99 @@
+/sts2_ai/venv/lib/python3.12/site-packages/torch/cuda/graphs.py:647: UserWarning: The CUDA Graph is empty. This usually means that the graph was attempted to be captured on wrong device or stream. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/cuda/CUDAGraph.cpp:265.)
+  super().capture_end_pre()
+Traceback (most recent call last):
+  File "/oss_eval/spirenet/repo/py/spire/model.py", line 1316, in _capture_locked
+    outputs = self._net(inputs)
+              ^^^^^^^^^^^^^^^^^
+  File "/oss_eval/spirenet/repo/py/spire/model.py", line 1250, in _net
+    return self.net(inputs)
+           ^^^^^^^^^^^^^^^^
+  File "/sts2_ai/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1787, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sts2_ai/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1798, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/oss_eval/spirenet/repo/py/spire/model.py", line 713, in forward
+    return self._forward(batch)[0]
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/oss_eval/spirenet/repo/py/spire/model.py", line 756, in _forward
+    table = torch.cat([self.ids.weight, self.static(self.ids.weight)])
+                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sts2_ai/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1787, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sts2_ai/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1798, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/oss_eval/spirenet/repo/py/spire/model.py", line 311, in forward
+    parts = [self.mlps[c](getattr(self, f"x_{c}")) * getattr(self, f"v_{c}")[:, None] for c in self.cats]
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sts2_ai/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1787, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sts2_ai/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1798, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sts2_ai/venv/lib/python3.12/site-packages/torch/nn/modules/container.py", line 259, in forward
+    input = module(input)
+            ^^^^^^^^^^^^^
+  File "/sts2_ai/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1787, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sts2_ai/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1798, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sts2_ai/venv/lib/python3.12/site-packages/torch/nn/modules/linear.py", line 134, in forward
+    return F.linear(input, self.weight, self.bias)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+torch.AcceleratorError: CUDA error: operation not permitted when stream is capturing
+Search for `cudaErrorStreamCaptureUnsupported' in https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html for more information.
+
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/oss_eval/spirenet/repo/py/spire/habit_eval.py", line 2264, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "/oss_eval/spirenet/repo/py/spire/habit_eval.py", line 2221, in main
+    result, path = evaluate(
+                   ^^^^^^^^^
+  File "/oss_eval/spirenet/repo/py/spire/evalpanel.py", line 420, in evaluate
+    counters = actor.run(round_stopped)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/oss_eval/spirenet/repo/py/spire/actor.py", line 1651, in run
+    self._launch()
+  File "/oss_eval/spirenet/repo/py/spire/actor.py", line 1914, in _launch
+    self._launch_rows(ready, None, _PLAIN)
+  File "/oss_eval/spirenet/repo/py/spire/actor.py", line 2011, in _launch_rows
+    h = launch_enc(enc, lo, hi, n_act[lo:hi], **kw) if launch_enc is not None else \
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/oss_eval/spirenet/repo/py/spire/actor.py", line 852, in launch_encoded
+    return self._launch_encoded(enc, lo, hi, rng, greedy_rows, crit)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/oss_eval/spirenet/repo/py/spire/actor.py", line 890, in _launch_encoded
+    dev = self.runner.run_packed(stage["_buf"], shape, n)  # (n, A + 1): logits | value (| vc), on the device
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sts2_ai/venv/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 158, in no_grad
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/oss_eval/spirenet/repo/py/spire/model.py", line 1261, in run_packed
+    g = self._capture(shape, packed=host)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/oss_eval/spirenet/repo/py/spire/model.py", line 1289, in _capture
+    return self._capture_locked(shape, batch, packed=packed)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/oss_eval/spirenet/repo/py/spire/model.py", line 1314, in _capture_locked
+    with torch.cuda.graph(graph, pool=self.pool, capture_error_mode="thread_local"), \
+  File "/sts2_ai/venv/lib/python3.12/site-packages/torch/cuda/graphs.py", line 1480, in __exit__
+    self.cuda_graph.capture_end()
+  File "/sts2_ai/venv/lib/python3.12/site-packages/torch/cuda/graphs.py", line 666, in capture_end
+    self.capture_end_pre()
+  File "/sts2_ai/venv/lib/python3.12/site-packages/torch/cuda/graphs.py", line 647, in capture_end_pre
+    super().capture_end_pre()
+torch.AcceleratorError: CUDA error: operation failed due to a previous error during capture
+Search for `cudaErrorStreamCaptureInvalidated' in https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html for more information.
+

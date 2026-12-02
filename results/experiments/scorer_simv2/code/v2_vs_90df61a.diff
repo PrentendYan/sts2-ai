@@ -1,0 +1,518 @@
+sts2ai/scorer/sim_extract.py   |  26 ++-
+ sts2ai/scorer/sim_feat.py      |  62 ++++-
+ sts2ai/scorer/sim_infer.py     |  19 +-
+ sts2ai/scorer/sim_model.py     |  20 +-
+ sts2ai/scorer/sim_train.py     | 497 ++++++++++++++++-------------------------
+ sts2ai/scorer/test_sim_feat.py |  48 ++++
+ 6 files changed, 347 insertions(+), 325 deletions(-)
+
+--- Changes ---
+
+sts2ai/scorer/sim_extract.py
+  @@ -4,15 +4,18 @@
+  -Only the five kinds of decision_log.KINDS are extracted; records of the newer kinds (map / rest) are skipped and
+  -counted (skipped_new_kinds), so rows from a newer generator are the same as before for the five kinds.
+  +All seven kinds of decision_log.ALL_KINDS are extracted (v2: map / rest too; older generators have no map / rest
+  +records). Map candidates keep the node type and the route features the generator computed from the visible act map
+  +(c["t"], c["rt"] = [rows, paths, min x6, max x6, first x6, reach x6] over decision_log.ROUTE_TYPES); rest-site options
+  +keep the option id (c["oid"]); the rest-site Smith card selection keeps the cards (select_cards).
+   
+   Row (one decision record): r run_id, m machine, set data set, ch char, a asc, act, fl floor, pl path length,
+   k kind, src source, ed engine_decision, hp mhp g ps, boss, deck [[id, upg, type, cost]], rel [names],
+   pot [names], c candidates (compact), ci chosen, pr probs, ex explore, es explore_src, ev event_name,
+   ptk text_key of the option chosen just before (event card_select context), nx (shop remove_card: removed card).
+   Run: r, m, set, ch, a, b1 b2 b3a win, fr floors reached (floors_reached, else floors_of), idx, ea ef,
+  -prof solver profile (settings.profile; Medium when the record has none), cb combat side (combat).
+  +prof solver profile (settings.profile; Medium when the record has none), bud solver budget ms (settings.budget_ms;
+  +3000 when absent), cb combat side (combat), abb ancient_bypass_blocked (act-start bypass steps the generator removed).
+   
+   python -m sts2ai.scorer.sim_extract --out_dir /pool_work/gen_solver/out/r0 --set r0 --machine mA \
+       --dest data/mA_r0
+  @@ -24,7 +27,7 @@
+  -KINDS = ("card_reward", "shop", "relic", "remove", "event")  # = decision_log.KINDS (stdlib only here)
+  +KINDS = ("card_reward", "shop", "relic", "remove", "event", "map", "rest")  # = decision_log.ALL_KINDS (stdlib only)
+   
+   
+   def complete_lines(path):
+  @@ -59,8 +62,17 @@
+  +    elif a == "choose_option" and c.get("opt") == "rest_option":
+  +        o["oid"] = c.get("option_id")
+       elif a == "choose_option":
+           o["tk"], o["ti"] = c.get("text_key"), c.get("title")
+  +    elif a == "select_map_node":
+  +        o["t"] = c.get("type")
+  +        rt = c.get("route")
+  +        if rt:
+  +            o["rt"] = [rt.get("rows"), rt.get("paths")] + [
+  +                x for f in ("min", "max", "first", "reach") for x in (rt.get(f) or [None] * 6)
+  +            ]
+       elif a in ("select_cards", "select_bundle"):
+           o["cards"] = [card_c(x) for x in c.get("cards") or []]
+       if c.get("price") is not None:
+  @@ -133,9 +145,12 @@
+  +                "bud": (r.get("settings") or {}).get("budget_ms") or 3000,
+                   "cb": r.get("combat"),
+  +                "abb": r.get("ancient_bypass_blocked"),
+               }
+       n_rows = n_drop = n_new = 0
+  +    n_kind = {}
+       names = {}
+       with gzip.open(a.dest + "_rows.jsonl.gz", "wt") as out:
+           for p in sorted(glob.glob(os.path.join(a.out_dir, "w*_decisions_*.jsonl"))):
+  @@ -160,6 +175,7 @@
+  +                n_kind[rec["kind"]] = n_kind.get(rec["kind"], 0) + 1
+                   if (
+                       pend is not None
+                   ):  # previous row = shop remove_card: this removal record names the card
+  @@ -188,7 +204,7 @@
+  -             "skipped_new_kinds": n_new}
+  +             "skipped_unknown_kinds": n_new, "records_by_kind": n_kind}
+           )
+       )
+   
+  +21 -5
+
+sts2ai/scorer/sim_feat.py
+  @@ -16,6 +16,13 @@
+  +
+  +v2 (Featurizer(v2=True)): seven kinds (KINDS7 = KINDS + map / rest). Scalars = N_SCAL + solver tier (profile value as
+  +above, budget ms / 30000; row["prof"] / row["bud"]) + N_ROUTE route features of a map candidate (zeros otherwise) =
+  +N_SCAL2. Map candidate -> marker O:#map_<node type> + its route features (computed by the generator from the visible act
+  +map: longest path rows, number of paths, per node type min / max count on a path, steps to the first one, reachable
+  +count). Rest-site option -> marker O:#rest_<option id>. Rest-site Smith card selection -> the card removed (flag 2) and
+  +its upgraded copy added (flag 1), the after deck holds the upgraded copy. No cross features.
+   """
+   
+   import collections
+  @@ -26,6 +33,7 @@
+  +KINDS7 = KINDS + ("map", "rest")
+   SPECIAL = (
+       "<pad>",
+       "<unk_card>",
+  @@ -38,6 +46,8 @@
+  +N_ROUTE = 26
+  +N_SCAL2 = N_SCAL + 2 + N_ROUTE
+   PROFILES = ("Low", "Medium", "High", "VeryHigh")
+   TYPES3 = ("Attack", "Skill", "Power")
+   _BASIC = re.compile(r"^CARD\.(STRIKE|DEFEND)_(IRONCLAD|SILENT|DEFECT|REGENT|NECROBINDER|FOOL)$")
+  @@ -48,6 +58,20 @@
+  +def route_vals(rt):
+  +    """c["rt"] (sim_extract) -> N_ROUTE floats: rows / 17, log1p(paths) / log1p(1e6), min / 5, max / 10,
+  +    first / 17 (unreachable -> 1.5), reach / 15 (six node types each)."""
+  +    if not rt:
+  +        return [0.0] * N_ROUTE
+  +    f = lambda x: float(x) if isinstance(x, (int, float)) else 0.0
+  +    out = [f(rt[0]) / 17.0, math.log1p(f(rt[1])) / math.log1p(1e6)]
+  +    out += [f(x) / 5.0 for x in rt[2:8]]
+  +    out += [f(x) / 10.0 for x in rt[8:14]]
+  +    out += [(x / 17.0) if isinstance(x, (int, float)) else 1.5 for x in rt[14:20]]
+  +    out += [f(x) / 15.0 for x in rt[20:26]]
+  +    return out
+  +
+  +
+   def char_idx(ch):
+       s = str(ch).lower()
+       for i, c in enumerate(CHARS):
+  @@ -125,6 +149,10 @@
+  +        elif a == "select_map_node":
+  +            out.append("O:#map_" + str(c.get("t")))
+  +        elif a == "choose_option" and "oid" in c:
+  +            out.append("O:#rest_" + str(c.get("oid")))
+           elif a == "choose_option":
+               out.append("O:" + str(c.get("tk")))
+               if row["k"] == "relic" and c.get("ti"):
+  @@ -136,10 +164,12 @@
+  -    def __init__(self, vocab, names, cross=False):
+  +    def __init__(self, vocab, names, cross=False, v2=False):
+           self.v = vocab
+           self.names = names
+           self.cross = cross
+  +        self.v2 = v2
+  +        assert not (cross and v2)
+   
+       def _basic(self, c):
+           m = _BASIC.match(str(card_id(c, self.names)))
+  @@ -183,8 +213,10 @@
+  -    def _sc(self, row, deck, n_rel, n_pot, price, added=(), removed=()):
+  +    def _sc(self, row, deck, n_rel, n_pot, price, added=(), removed=(), route=None):
+           sc = self._scalars(row, deck, n_rel, n_pot, price)
+  +        if self.v2:
+  +            sc = sc + [prof_val(row.get("prof")), float(row.get("bud") or 3000) / 30000.0] + route_vals(route)
+           if self.cross:
+               sc = sc + self._cross(row, deck, list(added), list(removed))
+           return sc
+  @@ -326,8 +358,32 @@
+  +        if a == "select_map_node":
+  +            return [
+  +                (
+  +                    self._assemble(row, deck, [mk("map_" + str(c.get("t")))], rel, pot),
+  +                    self._sc(row, deck, len(rel), len(pot), 0.0, route=c.get("rt")),
+  +                )
+  +            ]
+  +        if a == "choose_option" and "oid" in c:
+  +            return [
+  +                (
+  +                    self._assemble(row, deck, [mk("rest_" + str(c.get("oid")))], rel, pot),
+  +                    self._sc(row, deck, len(rel), len(pot), 0.0),
+  +                )
+  +            ]
+           if a == "select_cards":
+               cards = c.get("cards") or []
+  +            if row["k"] == "rest":
+  +                up = [[x[0], 1, x[2], x[3]] for x in cards]
+  +                d2 = self._remove(deck, cards) + up
+  +                front = [self._card_el(x, 2) for x in cards] + [self._card_el(x, 1) for x in up]
+  +                return [
+  +                    (
+  +                        self._assemble(row, d2, front, rel, pot),
+  +                        self._sc(row, d2, len(rel), len(pot), 0.0, added=up, removed=cards),
+  +                    )
+  +                ]
+               if row["k"] == "remove":
+                   d2 = self._remove(deck, cards)
+                   front = [self._card_el(x, 2) for x in cards]
+  @@ -377,7 +433,7 @@
+  -            KINDS.index(row["k"]) if row["k"] in KINDS else 0,
+  +            (KINDS7 if self.v2 else KINDS).index(row["k"]) if row["k"] in (KINDS7 if self.v2 else KINDS) else 0,
+               self.v.get("B:" + str(boss), 5) if boss else 0,
+           ]
+   
+  +59 -3
+
+sts2ai/scorer/sim_infer.py
+  @@ -10,6 +10,10 @@
+  +v2 models (cfg n_kinds 7) score all seven kinds (attribute kinds, read by gen_decisions) and take the solver tier
+  +as input; it defaults to the 30-second tier (VeryHigh / 30000 ms) whatever the generator's solver setting:
+  +ScorerSim(dir, profile=..., budget_ms=...) overrides it.
+  +
+   ScorerSim(dir).score(rec) takes a record with char asc kind source visible path candidates [ptk] and returns the
+   dict gen_decisions expects: {"candidates": [{"k", "score", "b1", "b2", "b3a", "win", "floors"}], ...}.
+   
+  @@ -24,12 +28,12 @@
+  -from sts2ai.scorer.sim_feat import Featurizer, Vocab, pack, tokens_of_row
+  +from sts2ai.scorer.sim_feat import KINDS, KINDS7, Featurizer, Vocab, pack, tokens_of_row
+   from sts2ai.scorer.sim_model import SimValue, score_from_out
+   
+   
+   class ScorerSim:
+  -    def __init__(self, model_dir, device="cpu", profile=None):
+  +    def __init__(self, model_dir, device="cpu", profile=None, budget_ms=None):
+           ck = torch.load(
+               os.path.join(model_dir, "best.pt"), map_location=device, weights_only=False
+           )
+  @@ -39,8 +43,14 @@
+  -        self.fz = Featurizer(self.voc, self.names, cross=bool(ck["cfg"].get("n_cross")))
+  -        self.profile = profile or os.environ.get("STS2_TEACHER_PROFILE") or "Medium"
+  +        self.v2 = ck["cfg"].get("n_kinds") == len(KINDS7)
+  +        self.kinds = KINDS7 if self.v2 else KINDS
+  +        self.fz = Featurizer(self.voc, self.names, cross=bool(ck["cfg"].get("n_cross")), v2=self.v2)
+  +        if self.v2:
+  +            self.profile, self.budget_ms = profile or "VeryHigh", budget_ms or 30000
+  +        else:
+  +            self.profile = profile or os.environ.get("STS2_TEACHER_PROFILE") or "Medium"
+  +            self.budget_ms = budget_ms or 3000
+   
+       @torch.no_grad()
+       def score_row(self, row):
+  @@ -91,6 +101,7 @@
+  +        row["bud"] = self.budget_ms
+           res = self.score_row(row)
+           cands = [
+               dict(k=c["k"], action=c["action"], **r)
+  +15 -4
+
+sts2ai/scorer/sim_model.py
+  @@ -7,7 +7,9 @@
+  -the mean pool (the context token also sees them through the scalar MLP)."""
+  +the mean pool (the context token also sees them through the scalar MLP).
+  +
+  +v2: n_scal = N_SCAL2 scalars (solver tier + map route features) and n_kinds = 7; otherwise the v1b structure."""
+   
+   import torch
+   import torch.nn as nn
+  @@ -17,7 +19,8 @@
+  -        self, n_vocab, d=64, layers=2, heads=4, ff=128, dropout=0.1, n_cross=0
+  +        self, n_vocab, d=64, layers=2, heads=4, ff=128, dropout=0.1, n_cross=0, n_scal=N_SCAL,
+  +        n_kinds=len(KINDS)
+       ):
+           super().__init__()
+           self.cfg = dict(
+  @@ -25,14 +28,19 @@
+  +        if n_scal != N_SCAL:
+  +            self.cfg["n_scal"] = n_scal
+  +        if n_kinds != len(KINDS):
+  +            self.cfg["n_kinds"] = n_kinds
+           self.n_cross = n_cross
+  +        self.n_scal = n_scal
+           self.tok = nn.Embedding(n_vocab, d, padding_idx=0)
+           self.typ = nn.Embedding(5, d)
+           self.flag = nn.Embedding(8, d)
+           self.char = nn.Embedding(len(CHARS), d)
+  -        self.kind = nn.Embedding(len(KINDS), d)
+  +        self.kind = nn.Embedding(n_kinds, d)
+           self.scal = nn.Sequential(
+  -            nn.Linear(N_SCAL + n_cross, d), nn.GELU(), nn.Linear(d, d)
+  +            nn.Linear(n_scal + n_cross, d), nn.GELU(), nn.Linear(d, d)
+           )
+           layer = nn.TransformerEncoderLayer(
+               d, heads, ff, dropout, batch_first=True, norm_first=True
+  @@ -69,7 +77,7 @@
+  -        """E (B, L, 3) long [tok, typ, flag], S (B, N_SCAL [+ n_cross]) float, C (B, 3) long [char, kind, boss tok]."""
+  +        """E (B, L, 3) long [tok, typ, flag], S (B, n_scal [+ n_cross]) float, C (B, 3) long [char, kind, boss tok]."""
+           pad = E[:, :, 0] == 0
+           x = self.tok(E[:, :, 0]) + self.typ(E[:, :, 1]) + self.flag(E[:, :, 2])
+           ctx = self.scal(S) + self.char(C[:, 0]) + self.kind(C[:, 1]) + self.tok(C[:, 2])
+  @@ -80,7 +88,7 @@
+  -            xc = torch.cat([S[:, N_SCAL:], self._emb_dots(E)], 1)
+  +            xc = torch.cat([S[:, self.n_scal:], self._emb_dots(E)], 1)
+               parts.append(self.xmlp(xc))
+           return self.head(torch.cat(parts, 1))
+   
+  +14 -6
+
+sts2ai/scorer/sim_train.py
+  @@ -1,22 +1,24 @@
+  -"""Simulation-data scorer v1 / v1c: data statistics, 5-fold cross-fitted training, offline gate, controls, deck
+  -sensitivity, full model for inference (v1c: no learning curve).
+  -
+  -v1c (default): cross features (sim_feat._cross + embedding cosines in sim_model), act-2 / act-3 row weights
+  -(w(act) = min(5, rows(act 1) / rows(act)), over all training rows), solver profile input. Every fold also trains the
+  -v1b structure (no cross features / weights / profile; same rows) for the side-by-side gate. Gate metric = beat the
+  -boss of the decision's act (act 1 b1, act 2 b2, act >= 3 b3a); the old metric (b1) is reported next to it.
+  +"""Simulation-data scorer v2 (seven kinds): data statistics, 5-fold cross-fitted training, offline gate, controls,
+  +full model for inference.
+  +
+  +v2 = the v1b structure (set encoder, no cross features, no act weights) over seven kinds (sim_feat.KINDS7) with the
+  +solver tier as input (profile value + budget ms / 30000) and map route features (sim_feat Featurizer(v2=True)).
+  +Gate metric = beat the boss of the decision's act (act 1 b1, act 2 b2, act >= 3 b3a). Every kind is judged:
+  +difference > 0 and 95% run-bootstrap interval excluding 0 -> the kind passes. Controls: policy top (argmax probs),
+  +global pick-rate top (training folds). The same table restricted to 30-second-tier runs (VeryHigh / 30000) is reported.
+   Runs dropped at load: act-start Ancient skipped (reached act A without an act-A relic record), acc_ seeds,
+   combat not by the solver.
+   
+  -Data: sim_extract outputs in --data (<machine>_<set>_rows.jsonl.gz / _runs.jsonl / _names.json). r0 runs are
+  -split into 5 folds by crc32(run_id) % 5; t3* runs (no exploration) are always training data, never evaluated.
+  +Data: sim_extract outputs in --data (<machine>_<set>_rows.jsonl.gz / _runs.jsonl / _names.json). Runs of the
+  +exploration sets (GATE_SETS: r0, r1, r1h, r1h2) are split into 5 folds by crc32(key) % 5; other sets (t* tests, no
+  +exploration) are always training data, never evaluated.
+   Training rows: every decision row, chosen candidate's after-state -> the run's outcome (b1 b2 b3a win, floors).
+  -Gate rows: r0 rows whose pick was a uniform random exploration (explore and explore_src in eps / event / remove,
+  -except shop rows with explore_src remove = forced removal service). Model top = highest score
+  -(mean of the 4 milestone probabilities) by the fold model that did not see the run.
+  +Gate rows: exploration-set rows whose pick was a uniform random exploration (UNIFORM_SRC; shop rows with explore_src
+  +remove = forced removal service are not) with more than one candidate. Model top = highest score (mean of the 4
+  +milestone probabilities) by the fold model that did not see the run.
+   
+  -python -m sts2ai.scorer.sim_train --data data --out out_v1 [--device cuda]
+  +python -m sts2ai.scorer.sim_train --data data --out out_v2 [--device cuda]
+   """
+   
+   import argparse
+  @@ -34,9 +36,9 @@
+  -    KINDS,
+  +    KINDS7,
+       N_CROSS,
+  -    N_SCAL,
+  +    N_SCAL2,
+       Featurizer,
+       Vocab,
+       card_id,
+  @@ -52,7 +54,10 @@
+  +    "map": ("map",),
+  +    "rest": ("rest", "rest_chain"),
+   }
+  +GATE_SETS = ("r0", "r1", "r1h", "r1h2")
+   MS = ("b1", "b2", "b3a", "win")
+   ACT_Y = {1: "b1", 2: "b2", 3: "b3a"}
+   CHARS6 = ("Ironclad", "Silent", "Defect", "Regent", "Necrobinder", "Fool")
+  @@ -112,6 +117,7 @@
+  +        r["bud"] = runs[r["r"]].get("bud") or 3000
+       return runs, rows, names, drop
+   
+   
+  @@ -124,102 +130,21 @@
+  +def grp(st):
+  +    return st.split("_")[0]
+  +
+  +
+   def stats_md(runs, rows):
+       L = []
+  -    r0 = {k: v for k, v in runs.items() if v["set"] == "r0"}
+  -    L.append(
+  -        "### 1a. 局数 (完整正常局)\n\n| 机器 | 数据集 | 局数 | 行数 |\n|---|---|---|---|"
+  -    )
+  +    L.append("### 1a. 局数 (完整正常局, 装载剔除后)\n\n| 机器 | 数据集 | 局数 | 行数 |\n|---|---|---|---|")
+       cnt_runs = collections.Counter((v["m"], v["set"]) for v in runs.values())
+       cnt_rows = collections.Counter((r["m"], r["set"]) for r in rows)
+  -    for (m, s), n in sorted(cnt_runs.items()):
+  -        L.append("| %s | %s | %d | %d |" % (m, s, n, cnt_rows[(m, s)]))
+  -    L.append(
+  -        "\n### 1b. r0 各英雄各难度局数\n\n| 机器 | 英雄 | A0 | A5 | A10 | 合计 |\n|---|---|---|---|---|---|"
+  -    )
+  -    c = collections.Counter((v["m"], v["ch"], v["a"]) for v in r0.values())
+  -    for m in sorted({v["m"] for v in r0.values()}):
+  -        for ch in CHARS6:
+  -            xs = [c[(m, ch, a)] for a in (0, 5, 10)]
+  -            L.append(
+  -                "| %s | %s | %d | %d | %d | %d |"
+  -                % (m, ch, xs[0], xs[1], xs[2], sum(xs))
+  -            )
+  +    for (m, st), n in sorted(cnt_runs.items()):
+  +        L.append("| %s | %s | %d | %d |" % (m, st, n, cnt_rows[(m, st)]))
+       L.append(
+  -        "\n### 1c. r0 每类决策行数 / 均匀随机探索行数 (闸门可用)\n\n"
+  -        "| 机器 | 类别 | 行数 | 均匀随机探索 | 强制删牌服务 (商店, 不进闸门) | 均匀探索比例 |\n|---|---|---|---|---|---|"
+  -    )
+  -    rr = [r for r in rows if r["set"] == "r0"]
+  -    for m in sorted({r["m"] for r in rr}):
+  -        for k in KINDS:
+  -            xs = [r for r in rr if r["m"] == m and r["k"] == k]
+  -            u = sum(is_uniform(r) for r in xs)
+  -            fr = sum(1 for r in xs if r["ex"] and not is_uniform(r))
+  -            L.append(
+  -                "| %s | %s | %d | %d | %d | %.3f |"
+  -                % (m, k, len(xs), u, fr, u / max(len(xs), 1))
+  -            )
+  -    L.append(
+  -        "\n### 1d. r0 结果比例 (%)\n\n| 机器 | 难度 | 局数 | 打过一幕 Boss | 二幕 Boss | 三幕首个 Boss | 通关 | 平均到达层数 |\n"
+  -        "|---|---|---|---|---|---|---|---|"
+  -    )
+  -    for m in sorted({v["m"] for v in r0.values()}):
+  -        for a in (0, 5, 10, "all"):
+  -            xs = [v for v in r0.values() if v["m"] == m and (a == "all" or v["a"] == a)]
+  -            if not xs:
+  -                continue
+  -            n = len(xs)
+  -            L.append(
+  -                "| %s | %s | %d | %.1f | %.1f | %.1f | %.1f | %.1f |"
+  -                % (
+  -                    m,
+  -                    a,
+  -                    n,
+  -                    *[100.0 * sum(v[k] for v in xs) / n for k in MS],
+  -                    sum(v["fr"] or 0 for v in xs) / n,
+  -                )
+  -            )
+  -    pick = collections.Counter()
+  -    shown = collections.Counter()
+  -    for r in rr:
+  -        if r["k"] == "event" and r["ed"] == "event_choice":
+  -            for j, cd in enumerate(r["c"]):
+  -                key = (r.get("ev"), cd.get("tk"))
+  -                shown[key] += 1
+  -                if j == r["ci"]:
+  -                    pick[key] += 1
+  -    vals = np.array([pick[k] for k in shown])
+  -    L.append("\n### 1e. r0 (事件, 选项) 被选次数分布 (两台合计, 只算 event_choice)\n")
+  -    if len(vals):
+  -        L.append(
+  -            "- (事件, 选项) 对数 %d; 被选次数 中位数 %d, p10 %d, p90 %d, 最大 %d; >= 200 次的对 %d 个, 0 次的对 %d 个。"
+  -            % (
+  -                len(vals),
+  -                np.median(vals),
+  -                np.percentile(vals, 10),
+  -                np.percentile(vals, 90),
+  -                vals.max(),
+  -                (vals >= 200).sum(),
+  -                (vals == 0).sum(),
+  -            )
+  -        )
+  -        hist = collections.Counter(min(int(v // 25) * 25, 200) for v in vals)
+  -        L.append(
+  -            "- 分桶 (被选次数下限: 对数): "
+  -            + ", ".join("%d+: %d" % (k, hist[k]) for k in sorted(hist))
+  -        )
+  -        top = sorted(shown, key=lambda k: -pick[k])[:5]
+  -        L.append(
+  -            "- 最多的 5 对: "
+  -            + "; ".join(
+  -                "%s / %s %d" % (k[0], str(k[1]).split(".")[-1], pick[k]) for k in top
+  -            )
+  -        )
+  -
+  -    grp = lambda st: st.split("_")[0]
+  ... (truncated)
+  @@ -230,29 +155,57 @@
+  -        for kk in KINDS + ("合计",):
+  +        for kk in KINDS7 + ("合计",):
+  +            if c[(g, kk, "n")] == 0:
+  +                continue
+               L.append(
+                   "| %s | %d | %s | %d | %d | %d | %d | %d |"
+                   % (g, nrun[g], kk, c[(g, kk, "n")], c[(g, kk, "u")], c[(g, kk, 1)], c[(g, kk, 2)], c[(g, kk, 3)])
+               )
+       L.append(
+  -        "\n### 1g. r0 闸门可用行 (均匀随机探索且候选 > 1) 各幕行数\n\n| 类别 | 一幕 | 二幕 | 三幕 | 合计 |\n|---|---|---|---|---|"
+  +        "\n### 1c. 闸门可用行 (探索数据集, 均匀随机探索且候选 > 1) 各幕行数 / 其中 30 秒档局的行\n\n"
+  +        "| 类别 | 一幕 | 二幕 | 三幕 | 合计 | 30 秒档局 |\n|---|---|---|---|---|---|"
+       )
+  +    gr = [r for r in rows if r["set"] in GATE_SETS and is_uniform(r) and len(r["c"]) > 1]
+  +    c = collections.Counter((r["k"], act3(r["act"])) for r in gr)
+  +    c30 = collections.Counter(r["k"] for r in gr if is_s30(runs[r["r"]]))
+  +    for kk in KINDS7:
+  +        xs = [c[(kk, a)] for a in (1, 2, 3)]
+  +        L.append("| %s | %d | %d | %d | %d | %d |" % (kk, *xs, sum(xs), c30[kk]))
+  +    L.append(
+  +        "\n### 1d. 结果比例 (%%, 探索数据集)\n\n| 数据集组 | 难度 | 局数 | 打过一幕 Boss | 二幕 Boss | 三幕首个 Boss | 通关 | "
+  +        "平均到达层数 |\n|---|---|---|---|---|---|---|---|"
+  +    )
+  +    for g in GATE_SETS:
+  +        for a in (0, 5, 10, "all"):
+  +            xs = [v for v in runs.values() if grp(v["set"]) == g and (a == "all" or v["a"] == a)]
+  +            if not xs:
+  +                continue
+  +            n = len(xs)
+  +            L.append(
+  +                "| %s | %s | %d | %.1f | %.1f | %.1f | %.1f | %.1f |"
+  +                % (g, a, n, *[100.0 * sum(v[k] for v in xs) / n for k in MS], sum(v["fr"] or 0 for v in xs) / n)
+  +            )
+  +    L.append("\n### 1e. 求解器档位 (局数)\n\n| 数据集组 | 档位 | 预算 ms | 局数 |\n|---|---|---|---|")
+       c = collections.Counter(
+  -        (r["k"], act3(r["act"])) for r in rr if is_uniform(r) and len(r["c"]) > 1
+  +        (grp(v["set"]), v.get("prof") or "Medium", v.get("bud") or 3000) for v in runs.values()
+       )
+  -    for kk in KINDS:
+  -        xs = [c[(kk, a)] for a in (1, 2, 3)]
+  -        L.append("| %s | %d | %d | %d | %d |" % (kk, *xs, sum(xs)))
+  +    for (g, pf, bd), n in sorted(c.items()):
+  +        L.append("| %s | %s | %s | %d |" % (g, pf, bd, n))
+  +    abb = collections.Counter()
+  +    for v in runs.values():
+  +        abb[grp(v["set"])] += int(v.get("abb") or 0)
+       L.append(
+  -        "\n### 1h. 求解器档位 (局数)\n\n| 数据集组 | 档位 | 局数 |\n|---|---|---|"
+  +        "\n- 生成器拦下的幕开头绕过先古步数 (ancient_bypass_blocked, 不是跳过; 只有 747a89f 以后的生成器记): "
+  +        + ", ".join("%s %d" % kv for kv in sorted(abb.items()) if kv[1])
+       )
+  -    c = collections.Counter((grp(v["set"]), v.get("prof") or "Medium") for v in runs.values())
+  -    for (g, pf), n in sorted(c.items()):
+  -        L.append("| %s | %s | %d |" % (g, pf, n))
+       return "\n".join(L)
+   
+   
+  +def is_s30(run):
+  +    return (run.get("prof") or "Medium") == "VeryHigh" and int(run.get("bud") or 0) == 30000
+  +
+  +
+   # ---------------------------------------------------------------- arrays
+   class Built:
+       pass
+  @@ -288,7 +241,7 @@
+  -    b.fold = np.array([fold_of(x) if s == "r0" else -1 for x, s in zip(b.run, b.set)])
+  +    b.fold = np.array([fold_of(x) if s in GATE_SETS else -1 for x, s in zip(b.run, b.set)])
+       b.act = np.array([act3(rows[i]["act"]) for i in keep])
+       n_act = collections.Counter(b.act.tolist())
+       b.w_act = {a: min(5.0, n_act[1] / max(n_act[a], 1)) for a in (1, 2, 3)}
+  @@ -297,8 +250,8 @@
+  -    """Scalars the model takes: v1b structure = the first N_SCAL columns."""
+  -    return S if m.n_cross else S[:, :N_SCAL]
+  +    """Scalar columns the model takes (v1b: N_SCAL, v1c: N_SCAL + N_CROSS, v2: N_SCAL2)."""
+  +    return S[:, : m.n_scal + m.n_cross]
+   
+   
+   def to_t(E, S, C, dev):
+  @@ -320,12 +273,16 @@
+
+... (more changes truncated)
+  +71 -118
+[full diff: rtk git diff --no-compact]

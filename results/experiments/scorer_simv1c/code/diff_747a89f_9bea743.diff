@@ -1,0 +1,1179 @@
+diff --git a/sts2ai/scorer/sim_extract.py b/sts2ai/scorer/sim_extract.py
+index d0ff868..541850d 100644
+--- a/sts2ai/scorer/sim_extract.py
++++ b/sts2ai/scorer/sim_extract.py
+@@ -11,7 +11,8 @@ Row (one decision record): r run_id, m machine, set data set, ch char, a asc, ac
+ k kind, src source, ed engine_decision, hp mhp g ps, boss, deck [[id, upg, type, cost]], rel [names],
+ pot [names], c candidates (compact), ci chosen, pr probs, ex explore, es explore_src, ev event_name,
+ ptk text_key of the option chosen just before (event card_select context), nx (shop remove_card: removed card).
+-Run: r, m, set, ch, a, b1 b2 b3a win, fr floors reached (floors_reached, else floors_of), idx, ea ef.
++Run: r, m, set, ch, a, b1 b2 b3a win, fr floors reached (floors_reached, else floors_of), idx, ea ef,
++prof solver profile (settings.profile; Medium when the record has none), cb combat side (combat).
+ 
+ python -m sts2ai.scorer.sim_extract --out_dir /pool_work/gen_solver/out/r0 --set r0 --machine mA \
+     --dest data/mA_r0
+@@ -131,6 +132,8 @@ def main():
+                 "ef": r.get("end_floor"),
+                 "idx": r.get("idx"),
+                 "ea": r.get("end_act"),
++                "prof": (r.get("settings") or {}).get("profile") or "Medium",
++                "cb": r.get("combat"),
+             }
+     n_rows = n_drop = n_new = 0
+     names = {}
+diff --git a/sts2ai/scorer/sim_feat.py b/sts2ai/scorer/sim_feat.py
+index 2a6480f..914198f 100644
+--- a/sts2ai/scorer/sim_feat.py
++++ b/sts2ai/scorer/sim_feat.py
+@@ -11,10 +11,16 @@ removed next); remove card_select -> card(s) removed; bundle -> cards added; anc
+ equals the option title (else the option's text_key as marker); event option -> its text_key as marker;
+ event card_select -> marker of the option chosen before + the selected cards (flag 3).
+ Scalars describe the after-state deck (counts by type, size, upgrades), hp, gold after price, act / floor, asc.
++
++v1c (Featurizer(cross=True)): N_CROSS candidate x deck cross features are appended to the scalars (see _cross):
++after-deck type shares, basic Strike / Defend left, the added / removed card's type, same-type count and share in the
++deck before, copies already owned, added type x deck type share (3 x 3), added card cost, no-deck-card-change flag, and the run's
++solver profile (row["prof"], Low / Medium / High / VeryHigh -> 0 / 1/3 / 2/3 / 1; Medium when absent).
+ """
+ 
+ import collections
+ import math
++import re
+ 
+ import numpy as np
+ 
+@@ -31,9 +37,17 @@ SPECIAL = (
+ UNK = {1: 1, 2: 2, 3: 3, 4: 4, 5: 5}
+ L_MAX = 96
+ N_SCAL = 21
++N_CROSS = 30
++PROFILES = ("Low", "Medium", "High", "VeryHigh")
++TYPES3 = ("Attack", "Skill", "Power")
++_BASIC = re.compile(r"^CARD\.(STRIKE|DEFEND)_(IRONCLAD|SILENT|DEFECT|REGENT|NECROBINDER|FOOL)$")
+ TARGETS = ("b1", "b2", "b3a", "win", "fr")
+ 
+ 
++def prof_val(p):
++    return (PROFILES.index(p) if p in PROFILES else 1) / 3.0
++
++
+ def char_idx(ch):
+     s = str(ch).lower()
+     for i, c in enumerate(CHARS):
+@@ -122,9 +136,58 @@ def tokens_of_row(row, names):
+ 
+ 
+ class Featurizer:
+-    def __init__(self, vocab, names):
++    def __init__(self, vocab, names, cross=False):
+         self.v = vocab
+         self.names = names
++        self.cross = cross
++
++    def _basic(self, c):
++        m = _BASIC.match(str(card_id(c, self.names)))
++        return m.group(1) if m else None
++
++    def _cross(self, row, after, added, removed):
++        """N_CROSS candidate x deck features (deck before = row["deck"], after = after-state deck)."""
++        before = row["deck"]
++        n_a = max(len(after), 1)
++        ta = collections.Counter(str(c[2]) for c in after)
++        tb = collections.Counter(str(c[2]) for c in before)
++        n_b = max(len(before), 1)
++        bas = collections.Counter(self._basic(c) for c in after)
++
++        def onehot(cards):
++            v = [0.0] * 4
++            for c in cards:
++                t = str(c[2])
++                v[TYPES3.index(t) if t in TYPES3 else 3] += 1.0
++            return v
++
++        add1, rm1 = onehot(added), onehot(removed)
++        same_n = same_s = own = cost = 0.0
++        if added:
++            ids_b = collections.Counter(card_id(c, self.names) for c in before)
++            same_n = sum(tb[str(c[2])] for c in added) / len(added)
++            same_s = same_n / n_b
++            own = sum(ids_b[card_id(c, self.names)] for c in added) / len(added)
++            cs = [c[3] for c in added if isinstance(c[3], (int, float)) and c[3] >= 0]
++            cost = (sum(cs) / len(cs)) if cs else 0.0
++        share_b = [tb[t] / n_b for t in TYPES3]
++        outer = [min(add1[i], 1.0) * share_b[j] for i in range(3) for j in range(3)]
++        return (
++            [ta[t] / n_a for t in TYPES3]
++            + [(bas["STRIKE"] + bas["DEFEND"]) / n_a, bas["STRIKE"] / 5.0, bas["DEFEND"] / 5.0]
++            + add1
++            + rm1
++            + [same_n / 15.0, same_s, own / 3.0]
++            + [float(any(self._basic(c) for c in removed))]
++            + outer
++            + [cost / 3.0, float(not added and not removed), prof_val(row.get("prof"))]
++        )
++
++    def _sc(self, row, deck, n_rel, n_pot, price, added=(), removed=()):
++        sc = self._scalars(row, deck, n_rel, n_pot, price)
++        if self.cross:
++            sc = sc + self._cross(row, deck, list(added), list(removed))
++        return sc
+ 
+     def _card_el(self, c, f):
+         return (
+@@ -207,7 +270,7 @@ class Featurizer:
+             return [
+                 (
+                     self._assemble(row, d2, front, rel, pot),
+-                    self._scalars(row, d2, len(rel), len(pot), price),
++                    self._sc(row, d2, len(rel), len(pot), price, added=[cd]),
+                 )
+             ]
+         if a == "buy_relic":
+@@ -215,7 +278,7 @@ class Featurizer:
+             return [
+                 (
+                     self._assemble(row, deck, front, rel, pot),
+-                    self._scalars(row, deck, len(rel) + 1, len(pot), price),
++                    self._sc(row, deck, len(rel) + 1, len(pot), price),
+                 )
+             ]
+         if a == "buy_potion":
+@@ -223,21 +286,21 @@ class Featurizer:
+             return [
+                 (
+                     self._assemble(row, deck, front, rel, pot),
+-                    self._scalars(row, deck, len(rel), len(pot) + 1, price),
++                    self._sc(row, deck, len(rel), len(pot) + 1, price),
+                 )
+             ]
+         if a == "skip_card_reward" or a == "skip_select":
+             return [
+                 (
+                     self._assemble(row, deck, [mk("skip")], rel, pot),
+-                    self._scalars(row, deck, len(rel), len(pot), 0.0),
++                    self._sc(row, deck, len(rel), len(pot), 0.0),
+                 )
+             ]
+         if a == "leave_room":
+             return [
+                 (
+                     self._assemble(row, deck, [mk("leave")], rel, pot),
+-                    self._scalars(row, deck, len(rel), len(pot), 0.0),
++                    self._sc(row, deck, len(rel), len(pot), 0.0),
+                 )
+             ]
+         if a == "remove_card":
+@@ -249,7 +312,7 @@ class Featurizer:
+                 outs.append(
+                     (
+                         self._assemble(row, d2, front, rel, pot),
+-                        self._scalars(row, d2, len(rel), len(pot), price),
++                        self._sc(row, d2, len(rel), len(pot), price, removed=rm),
+                     )
+                 )
+             return outs
+@@ -260,7 +323,7 @@ class Featurizer:
+             return [
+                 (
+                     self._assemble(row, d2, front, rel, pot),
+-                    self._scalars(row, d2, len(rel), len(pot), 0.0),
++                    self._sc(row, d2, len(rel), len(pot), 0.0, added=cards),
+                 )
+             ]
+         if a == "select_cards":
+@@ -271,7 +334,7 @@ class Featurizer:
+                 return [
+                     (
+                         self._assemble(row, d2, front, rel, pot),
+-                        self._scalars(row, d2, len(rel), len(pot), 0.0),
++                        self._sc(row, d2, len(rel), len(pot), 0.0, removed=cards),
+                     )
+                 ]
+             front = [(self.v.get("O:" + str(row.get("ptk")), 4), 4, 6)] + [
+@@ -280,7 +343,7 @@ class Featurizer:
+             return [
+                 (
+                     self._assemble(row, deck, front, rel, pot),
+-                    self._scalars(row, deck, len(rel), len(pot), 0.0),
++                    self._sc(row, deck, len(rel), len(pot), 0.0),
+                 )
+             ]
+         if a == "choose_option":
+@@ -293,20 +356,20 @@ class Featurizer:
+                 return [
+                     (
+                         self._assemble(row, deck, front, rel, pot),
+-                        self._scalars(row, deck, len(rel) + 1, len(pot), 0.0),
++                        self._sc(row, deck, len(rel) + 1, len(pot), 0.0),
+                     )
+                 ]
+             front = [(self.v.get("O:" + str(c.get("tk")), 4), 4, 2)]
+             return [
+                 (
+                     self._assemble(row, deck, front, rel, pot),
+-                    self._scalars(row, deck, len(rel), len(pot), 0.0),
++                    self._sc(row, deck, len(rel), len(pot), 0.0),
+                 )
+             ]
+         return [
+             (
+                 self._assemble(row, deck, [mk("other")], rel, pot),
+-                self._scalars(row, deck, len(rel), len(pot), price),
++                self._sc(row, deck, len(rel), len(pot), price),
+             )
+         ]
+ 
+@@ -320,10 +383,10 @@ class Featurizer:
+ 
+ 
+ def pack(states, cats):
+-    """[(elements, scalars)] + [cats] -> arrays E (n, L, 3) int16, S (n, N_SCAL) float32, C (n, 3) int32."""
++    """[(elements, scalars)] + [cats] -> arrays E (n, L, 3) int16, S (n, N_SCAL [+ N_CROSS]) float32, C (n, 3) int32."""
+     n = len(states)
+     E = np.zeros((n, L_MAX, 3), np.int16)
+-    S = np.zeros((n, N_SCAL), np.float32)
++    S = np.zeros((n, len(states[0][1]) if n else N_SCAL), np.float32)
+     for i, (els, sc) in enumerate(states):
+         if els:
+             E[i, : len(els)] = np.asarray(els, np.int16)
+diff --git a/sts2ai/scorer/sim_infer.py b/sts2ai/scorer/sim_infer.py
+index 4eb2ede..4a5a8d6 100644
+--- a/sts2ai/scorer/sim_infer.py
++++ b/sts2ai/scorer/sim_infer.py
+@@ -7,6 +7,9 @@ Score = mean of the predicted probabilities of beating the act-1 boss / act-2 bo
+ for the after-state of the candidate (shop remove_card: the best single-card removal). Every candidate gets a
+ score (unknown ids map to per-type unknown tokens and are listed in unknown_tokens).
+ 
++v1c models (cfg n_cross > 0) also take the run's solver profile as input: ScorerSim(dir, profile=...) or, when not
++given, the STS2_TEACHER_PROFILE environment variable (gen_decisions sets it from --solver_profile), else Medium.
++
+ ScorerSim(dir).score(rec) takes a record with char asc kind source visible path candidates [ptk] and returns the
+ dict gen_decisions expects: {"candidates": [{"k", "score", "b1", "b2", "b3a", "win", "floors"}], ...}.
+ 
+@@ -26,7 +29,7 @@ from sts2ai.scorer.sim_model import SimValue, score_from_out
+ 
+ 
+ class ScorerSim:
+-    def __init__(self, model_dir, device="cpu"):
++    def __init__(self, model_dir, device="cpu", profile=None):
+         ck = torch.load(
+             os.path.join(model_dir, "best.pt"), map_location=device, weights_only=False
+         )
+@@ -36,7 +39,8 @@ class ScorerSim:
+         self.dev = device
+         self.voc = Vocab(json.load(open(os.path.join(model_dir, "vocab.json"))))
+         self.names = json.load(open(os.path.join(model_dir, "names.json")))
+-        self.fz = Featurizer(self.voc, self.names)
++        self.fz = Featurizer(self.voc, self.names, cross=bool(ck["cfg"].get("n_cross")))
++        self.profile = profile or os.environ.get("STS2_TEACHER_PROFILE") or "Medium"
+ 
+     @torch.no_grad()
+     def score_row(self, row):
+@@ -86,6 +90,7 @@ class ScorerSim:
+ 
+     def score(self, rec):
+         row = row_of(rec, "", "live", rec.get("ptk"))
++        row["prof"] = self.profile
+         res = self.score_row(row)
+         cands = [
+             dict(k=c["k"], action=c["action"], **r)
+diff --git a/sts2ai/scorer/sim_model.py b/sts2ai/scorer/sim_model.py
+index 66d65b7..74f40a6 100644
+--- a/sts2ai/scorer/sim_model.py
++++ b/sts2ai/scorer/sim_model.py
+@@ -2,7 +2,12 @@
+ """After-state value model: set encoder over (deck cards, relics, potions, candidate effect elements) + a context
+ token (scalars, character, decision kind, act boss). Two self-attention layers let every deck card and the
+ candidate's elements attend to each other (deck composition x candidate interaction). Heads: logits of
+-beat act-1 boss / act-2 boss / first act-3 boss / win, and floors reached / 50."""
++beat act-1 boss / act-2 boss / first act-3 boss / win, and floors reached / 50.
++
++v1c (n_cross > 0): S carries N_SCAL scalars + n_cross cross features (sim_feat._cross). The cross features plus 4
++embedding summaries (mean / max cosine between the candidate-added card embeddings and the deck card embeddings, same
++for candidate-removed cards) go through their own MLP straight into the readout, next to the context token output and
++the mean pool (the context token also sees them through the scalar MLP)."""
+ 
+ import torch
+ import torch.nn as nn
+@@ -11,27 +16,60 @@ from sts2ai.scorer.sim_feat import CHARS, KINDS, N_SCAL
+ 
+ 
+ class SimValue(nn.Module):
+-    def __init__(self, n_vocab, d=64, layers=2, heads=4, ff=128, dropout=0.1):
++    def __init__(
++        self, n_vocab, d=64, layers=2, heads=4, ff=128, dropout=0.1, n_cross=0
++    ):
+         super().__init__()
+         self.cfg = dict(
+             n_vocab=n_vocab, d=d, layers=layers, heads=heads, ff=ff, dropout=dropout
+         )
++        if n_cross:
++            self.cfg["n_cross"] = n_cross
++        self.n_cross = n_cross
+         self.tok = nn.Embedding(n_vocab, d, padding_idx=0)
+         self.typ = nn.Embedding(5, d)
+         self.flag = nn.Embedding(8, d)
+         self.char = nn.Embedding(len(CHARS), d)
+         self.kind = nn.Embedding(len(KINDS), d)
+-        self.scal = nn.Sequential(nn.Linear(N_SCAL, d), nn.GELU(), nn.Linear(d, d))
++        self.scal = nn.Sequential(
++            nn.Linear(N_SCAL + n_cross, d), nn.GELU(), nn.Linear(d, d)
++        )
+         layer = nn.TransformerEncoderLayer(
+             d, heads, ff, dropout, batch_first=True, norm_first=True
+         )
+         self.enc = nn.TransformerEncoder(layer, layers, enable_nested_tensor=False)
++        n_read = 2 * d
++        if n_cross:
++            self.xmlp = nn.Sequential(
++                nn.Linear(n_cross + 4, d), nn.GELU(), nn.Linear(d, d)
++            )
++            n_read = 3 * d
+         self.head = nn.Sequential(
+-            nn.LayerNorm(2 * d), nn.Linear(2 * d, 128), nn.GELU(), nn.Linear(128, 5)
++            nn.LayerNorm(n_read), nn.Linear(n_read, 128), nn.GELU(), nn.Linear(128, 5)
+         )
+ 
++    def _emb_dots(self, E):
++        """(B, 4): mean / max cosine of added-card vs deck-card token embeddings, same for removed cards (0 if none)."""
++        card = E[:, :, 1] == 1
++        fl = E[:, :, 2] // 2
++        deck = card & (fl == 0)
++        e = nn.functional.normalize(self.tok(E[:, :, 0]), dim=-1)
++        sim = torch.einsum("bid,bjd->bij", e, e)  # (B, L, L)
++        dk = deck.unsqueeze(1).float()
++        n_dk = dk.sum(-1).clamp(min=1.0)
++        outs = []
++        for sel in (card & ((fl == 1) | (fl == 3)), card & (fl == 2)):
++            s = sel.float()
++            mean_i = (sim * dk).sum(-1) / n_dk  # (B, L) per element i: mean over deck j
++            max_i = sim.masked_fill(~deck.unsqueeze(1), -2.0).amax(-1).clamp(min=-1.0)
++            n_s = s.sum(-1)
++            has = (n_s > 0).float() * (deck.sum(-1) > 0).float()
++            outs.append(has * (mean_i * s).sum(-1) / n_s.clamp(min=1.0))
++            outs.append(has * (max_i * s).sum(-1) / n_s.clamp(min=1.0))
++        return torch.stack(outs, 1)
++
+     def forward(self, E, S, C):
+-        """E (B, L, 3) long [tok, typ, flag], S (B, N_SCAL) float, C (B, 3) long [char, kind, boss tok]."""
++        """E (B, L, 3) long [tok, typ, flag], S (B, N_SCAL [+ n_cross]) float, C (B, 3) long [char, kind, boss tok]."""
+         pad = E[:, :, 0] == 0
+         x = self.tok(E[:, :, 0]) + self.typ(E[:, :, 1]) + self.flag(E[:, :, 2])
+         ctx = self.scal(S) + self.char(C[:, 0]) + self.kind(C[:, 1]) + self.tok(C[:, 2])
+@@ -40,7 +78,11 @@ class SimValue(nn.Module):
+         h = self.enc(x, src_key_padding_mask=mask)
+         keep = (~mask).unsqueeze(-1).float()
+         mean = (h * keep).sum(1) / keep.sum(1).clamp(min=1.0)
+-        return self.head(torch.cat([h[:, 0], mean], 1))
++        parts = [h[:, 0], mean]
++        if self.n_cross:
++            xc = torch.cat([S[:, N_SCAL:], self._emb_dots(E)], 1)
++            parts.append(self.xmlp(xc))
++        return self.head(torch.cat(parts, 1))
+ 
+ 
+ def score_from_out(out):
+diff --git a/sts2ai/scorer/sim_train.py b/sts2ai/scorer/sim_train.py
+index a4fd144..9ecb401 100644
+--- a/sts2ai/scorer/sim_train.py
++++ b/sts2ai/scorer/sim_train.py
+@@ -1,6 +1,13 @@
+ # -*- coding: utf-8 -*-
+-"""Simulation-data scorer v1: data statistics, 5-fold cross-fitted training, offline gate, controls, deck
+-sensitivity, learning curve, full model for inference.
++"""Simulation-data scorer v1 / v1c: data statistics, 5-fold cross-fitted training, offline gate, controls, deck
++sensitivity, full model for inference (v1c: no learning curve).
++
++v1c (default): cross features (sim_feat._cross + embedding cosines in sim_model), act-2 / act-3 row weights
++(w(act) = min(5, rows(act 1) / rows(act)), over all training rows), solver profile input. Every fold also trains the
++v1b structure (no cross features / weights / profile; same rows) for the side-by-side gate. Gate metric = beat the
++boss of the decision's act (act 1 b1, act 2 b2, act >= 3 b3a); the old metric (b1) is reported next to it.
++Runs dropped at load: act-start Ancient skipped (reached act A without an act-A relic record), acc_ seeds,
++combat not by the solver.
+ 
+ Data: sim_extract outputs in --data (<machine>_<set>_rows.jsonl.gz / _runs.jsonl / _names.json). r0 runs are
+ split into 5 folds by crc32(run_id) % 5; t3* runs (no exploration) are always training data, never evaluated.
+@@ -28,6 +35,8 @@ import torch.nn.functional as F
+ 
+ from sts2ai.scorer.sim_feat import (
+     KINDS,
++    N_CROSS,
++    N_SCAL,
+     Featurizer,
+     Vocab,
+     card_id,
+@@ -45,6 +54,7 @@ UNIFORM_SRC = {
+     "event": ("event",),
+ }
+ MS = ("b1", "b2", "b3a", "win")
++ACT_Y = {1: "b1", 2: "b2", 3: "b3a"}
+ CHARS6 = ("Ironclad", "Silent", "Defect", "Regent", "Necrobinder", "Fool")
+ 
+ 
+@@ -53,7 +63,11 @@ def log(*a):
+ 
+ 
+ # ---------------------------------------------------------------- data
+-def load(data_dir):
++def act3(a):
++    return min(max(int(a or 1), 1), 3)
++
++
++def load(data_dir, debug_frac=1.0):
+     runs, rows, names = {}, [], {}
+ 
+     # t3arm / t3abl arms replay the same seeds (same run_id in every arm): key = machine|set|run_id except r0
+@@ -74,7 +88,31 @@ def load(data_dir):
+                 r["r"] = key(r)
+                 if r["r"] in runs:
+                     rows.append(r)
+-    return runs, rows, names
++    drop = collections.Counter()
++    bad = set()
++    relic_acts = collections.defaultdict(set)
++    for r in rows:
++        if r["k"] == "relic":
++            relic_acts[r["r"]].add(r["act"])
++    for k, v in runs.items():
++        if str(v["r"]).split("|")[-1].startswith("acc_"):
++            drop["acc_ seed"] += 1
++            bad.add(k)
++        elif v.get("cb") not in (None, "solver"):
++            drop["combat not solver"] += 1
++            bad.add(k)
++        elif any(A not in relic_acts[k] for A in range(2, int(v.get("ea") or 1) + 1)):
++            drop["ancient skipped: " + k] += 1
++            bad.add(k)
++        elif debug_frac < 1.0 and zlib.crc32(("dbg" + k).encode()) % 1000 >= debug_frac * 1000:
++            drop["debug subsample"] += 1
++            bad.add(k)
++    for k in bad:
++        del runs[k]
++    rows = [r for r in rows if r["r"] in runs]
++    for r in rows:
++        r["prof"] = runs[r["r"]].get("prof") or "Medium"
++    return runs, rows, names, drop
+ 
+ 
+ def fold_of(run_id):
+@@ -177,6 +215,41 @@ def stats_md(runs, rows):
+                 "%s / %s %d" % (k[0], str(k[1]).split(".")[-1], pick[k]) for k in top
+             )
+         )
++
++    grp = lambda st: st.split("_")[0]
++    L.append(
++        "\n### 1f. 每类行数 / 均匀随机探索行数 / 各幕行数 (按数据集组, 两台合计; 均匀探索只有 r0 有, 只有 r0 进闸门)\n\n"
++        "| 数据集组 | 局数 | 类别 | 行数 | 均匀随机探索行 | 一幕行 | 二幕行 | 三幕行 |\n|---|---|---|---|---|---|---|---|"
++    )
++    nrun = collections.Counter(grp(v["set"]) for v in runs.values())
++    c = collections.Counter()
++    for r in rows:
++        g = grp(r["set"])
++        for kk in (r["k"], "合计"):
++            c[(g, kk, "n")] += 1
++            c[(g, kk, "u")] += is_uniform(r)
++            c[(g, kk, act3(r["act"]))] += 1
++    for g in sorted(nrun):
++        for kk in KINDS + ("合计",):
++            L.append(
++                "| %s | %d | %s | %d | %d | %d | %d | %d |"
++                % (g, nrun[g], kk, c[(g, kk, "n")], c[(g, kk, "u")], c[(g, kk, 1)], c[(g, kk, 2)], c[(g, kk, 3)])
++            )
++    L.append(
++        "\n### 1g. r0 闸门可用行 (均匀随机探索且候选 > 1) 各幕行数\n\n| 类别 | 一幕 | 二幕 | 三幕 | 合计 |\n|---|---|---|---|---|"
++    )
++    c = collections.Counter(
++        (r["k"], act3(r["act"])) for r in rr if is_uniform(r) and len(r["c"]) > 1
++    )
++    for kk in KINDS:
++        xs = [c[(kk, a)] for a in (1, 2, 3)]
++        L.append("| %s | %d | %d | %d | %d |" % (kk, *xs, sum(xs)))
++    L.append(
++        "\n### 1h. 求解器档位 (局数)\n\n| 数据集组 | 档位 | 局数 |\n|---|---|---|"
++    )
++    c = collections.Counter((grp(v["set"]), v.get("prof") or "Medium") for v in runs.values())
++    for (g, pf), n in sorted(c.items()):
++        L.append("| %s | %s | %d |" % (g, pf, n))
+     return "\n".join(L)
+ 
+ 
+@@ -216,32 +289,47 @@ def build_train(rows, runs, fz):
+     b.run = np.array([rows[i]["r"] for i in keep])
+     b.set = np.array([rows[i]["set"] for i in keep])
+     b.fold = np.array([fold_of(x) if s == "r0" else -1 for x, s in zip(b.run, b.set)])
++    b.act = np.array([act3(rows[i]["act"]) for i in keep])
++    n_act = collections.Counter(b.act.tolist())
++    b.w_act = {a: min(5.0, n_act[1] / max(n_act[a], 1)) for a in (1, 2, 3)}
++    b.W = np.array([b.w_act[a] for a in b.act], np.float32)
+     return b
+ 
+ 
++def s_in(m, S):
++    """Scalars the model takes: v1b structure = the first N_SCAL columns."""
++    return S if m.n_cross else S[:, :N_SCAL]
++
++
+ def to_t(E, S, C, dev):
+     return (
+         torch.from_numpy(E.astype(np.int64)).to(dev),
+-        torch.from_numpy(S).to(dev),
++        torch.from_numpy(np.ascontiguousarray(S)).to(dev),
+         torch.from_numpy(C.astype(np.int64)).to(dev),
+     )
+ 
+ 
+-def loss_fn(out, y):
+-    return (
+-        F.binary_cross_entropy_with_logits(out[:, :4], y[:, :4], reduction="sum")
+-        / len(y)
+-        + F.mse_loss(out[:, 4], y[:, 4]) * 4.0
+-    )
++def loss_fn(out, y, w=None):
++    """Per-row loss (4 BCE sums + 4 x floors MSE), mean over rows weighted by w (None = unweighted)."""
++    per = F.binary_cross_entropy_with_logits(
++        out[:, :4], y[:, :4], reduction="none"
++    ).sum(1) + 4.0 * (out[:, 4] - y[:, 4]) ** 2
++    if w is None:
++        return per.mean()
++    return (per * w).sum() / w.sum()
+ 
+ 
+-def train_model(b, idx_tr, idx_va, n_vocab, dev, seed=0, max_ep=14, bs=512, lr=2e-3):
++def train_model(
++    b, idx_tr, idx_va, n_vocab, dev, seed=0, max_ep=14, bs=512, lr=2e-3, v1c=True
++):
++    """v1c=True: cross features + profile (all scalar columns) and act weights; False: v1b structure, unweighted."""
+     torch.manual_seed(seed)
+     rng = np.random.default_rng(seed)
+-    m = SimValue(n_vocab).to(dev)
++    m = SimValue(n_vocab, n_cross=N_CROSS if v1c else 0).to(dev)
+     opt = torch.optim.AdamW(m.parameters(), lr=lr, weight_decay=0.01)
+-    Et, St, Ct = to_t(b.E, b.S, b.C, dev)
++    Et, St, Ct = to_t(b.E, s_in(m, b.S), b.C, dev)
+     Yt = torch.from_numpy(b.Y).to(dev)
++    Wt = torch.from_numpy(b.W).to(dev) if v1c else None
+     best, best_state, bad, hist = 1e9, None, 0, []
+     steps = max_ep * math.ceil(len(idx_tr) / bs)
+     sched = torch.optim.lr_scheduler.OneCycleLR(
+@@ -254,14 +342,14 @@ def train_model(b, idx_tr, idx_va, n_vocab, dev, seed=0, max_ep=14, bs=512, lr=2
+         for s in range(0, len(perm), bs):
+             j = torch.from_numpy(perm[s : s + bs]).to(dev)
+             out = m(Et[j], St[j], Ct[j])
+-            loss = loss_fn(out, Yt[j])
++            loss = loss_fn(out, Yt[j], None if Wt is None else Wt[j])
+             opt.zero_grad()
+             loss.backward()
+             torch.nn.utils.clip_grad_norm_(m.parameters(), 1.0)
+             opt.step()
+             sched.step()
+             tl += float(loss.detach()) * len(j)
+-        vl = val_loss(m, Et, St, Ct, Yt, idx_va)
++        vl = val_loss(m, Et, St, Ct, Yt, Wt, idx_va)
+         hist.append((ep, tl / len(perm), vl))
+         if vl < best - 1e-4:
+             best, bad = vl, 0
+@@ -272,22 +360,28 @@ def train_model(b, idx_tr, idx_va, n_vocab, dev, seed=0, max_ep=14, bs=512, lr=2
+                 break
+     m.load_state_dict(best_state)
+     m.train(False)
++    del Et, St, Ct, Yt, Wt
++    if str(dev).startswith("cuda"):
++        torch.cuda.empty_cache()
+     return m, hist
+ 
+ 
+ @torch.no_grad()
+-def val_loss(m, Et, St, Ct, Yt, idx, bs=4096):
++def val_loss(m, Et, St, Ct, Yt, Wt, idx, bs=4096):
+     m.train(False)
+-    tot = 0.0
++    tot = wsum = 0.0
+     for s in range(0, len(idx), bs):
+         j = torch.from_numpy(idx[s : s + bs]).to(Et.device)
+-        tot += float(loss_fn(m(Et[j], St[j], Ct[j]), Yt[j])) * len(j)
+-    return tot / max(len(idx), 1)
++        w = torch.ones(len(j), device=Et.device) if Wt is None else Wt[j]
++        tot += float(loss_fn(m(Et[j], St[j], Ct[j]), Yt[j], w)) * float(w.sum())
++        wsum += float(w.sum())
++    return tot / max(wsum, 1e-9)
+ 
+ 
+ @torch.no_grad()
+ def predict(m, E, S, C, dev, bs=4096):
+     m.train(False)
++    S = s_in(m, S)
+     outs = []
+     for s in range(0, len(E), bs):
+         o = m(*to_t(E[s : s + bs], S[s : s + bs], C[s : s + bs], dev))
+@@ -401,10 +495,17 @@ def cluster_boot(run_ids, match, y, n_c, reps=2000, seed=1):
+     }
+ 
+ 
+-def gate_tables(G, sel_name, kinds=KINDS, machine=None):
++def gate_tables(G, sel_name, kinds=KINDS, machine=None, acts=None):
++    """{kind: {metric: cluster_boot}} for metrics ya (beat the boss of the row's act), b1, b2, fr."""
+     out = {}
+     for k in kinds:
+-        g = [x for x in G if x["k"] == k and (machine is None or x["m"] == machine)]
++        g = [
++            x
++            for x in G
++            if x["k"] == k
++            and (machine is None or x["m"] == machine)
++            and (acts is None or x["act"] in acts)
++        ]
+         if len(g) < 20:
+             out[k] = None
+             continue
+@@ -413,56 +514,94 @@ def gate_tables(G, sel_name, kinds=KINDS, machine=None):
+         nc = np.array([x["n"] for x in g], float)
+         out[k] = {
+             t: cluster_boot(rid, match, np.array([x[t] for x in g], float), nc)
+-            for t in ("b1", "b2", "fr")
++            for t in ("ya", "b1", "b2", "fr")
+         }
+     return out
+ 
+ 
+-def fmt_gate(tab, title, gate_kind="card_reward"):
++def _ci(t, scale=100.0):
++    return "%+.2f [%+.2f, %+.2f]" % (scale * t["diff"], scale * t["lo"], scale * t["hi"])
++
++
++def _ips(t):
++    return "%+.2f [%+.2f, %+.2f]" % (100 * t["ips"], 100 * t["ips_lo"], 100 * t["ips_hi"])
++
++
++def _passes(t):
++    return t["diff"] > 0 and t["lo"] > 0
++
++
++def fmt_gate(tab, judge=False, gate_kind="card_reward"):
+     L = [
+-        "| 类别 | 行数 (局) | 等 / 不等 | 打过一幕 Boss: 等 % / 不等 % | 差值 (点) | 95% 区间 | 判 | 二幕 Boss 差 (点) [区间] | "
+-        "到达层数差 [区间] | IPS 提升 一幕 Boss (点) [区间] (补充) |",
+-        "|---|---|---|---|---|---|---|---|---|---|",
++        "| 类别 | 行数 (局) | 等 / 不等 | 打过所在幕 Boss: 等 % / 不等 % | 差值 (点) [95% 区间] | 判 | "
++        "IPS 提升 所在幕 Boss (点) [区间] (补充) | 旧指标 打过一幕 Boss 差 (点) [区间] | 到达层数差 [区间] |",
++        "|---|---|---|---|---|---|---|---|---|",
+     ]
+     for k in KINDS:
+         t = tab.get(k)
+         if t is None:
+-            L.append("| %s | <20 行 | | | | | | | | |" % k)
++            L.append("| %s | <20 行 | | | | | | | |" % k)
+             continue
+-        b1, b2, fr = t["b1"], t["b2"], t["fr"]
+-        if k == gate_kind and title == "gate":
+-            verdict = "过" if (b1["diff"] > 0 and b1["lo"] > 0) else "不过"
+-        else:
+-            verdict = "只报"
++        ya = t["ya"]
++        verdict = ("过" if _passes(ya) else "不过") if (judge and k == gate_kind) else "只报"
+         L.append(
+-            "| %s | %d (%d) | %d / %d | %.1f / %.1f | %+.2f | [%+.2f, %+.2f] | %s | %+.2f [%+.2f, %+.2f] | "
+-            "%+.2f [%+.2f, %+.2f] | %+.2f [%+.2f, %+.2f] |"
++            "| %s | %d (%d) | %d / %d | %.1f / %.1f | %s | %s | %s | %s | %s |"
+             % (
+                 k,
+-                b1["n"],
+-                b1["runs"],
+-                b1["n_match"],
+-                b1["n"] - b1["n_match"],
+-                100 * b1["y_match"],
+-                100 * b1["y_nomatch"],
+-                100 * b1["diff"],
+-                100 * b1["lo"],
+-                100 * b1["hi"],
++                ya["n"],
++                ya["runs"],
++                ya["n_match"],
++                ya["n"] - ya["n_match"],
++                100 * ya["y_match"],
++                100 * ya["y_nomatch"],
++                _ci(ya),
+                 verdict,
+-                100 * b2["diff"],
+-                100 * b2["lo"],
+-                100 * b2["hi"],
+-                fr["diff"],
+-                fr["lo"],
+-                fr["hi"],
+-                100 * b1["ips"],
+-                100 * b1["ips_lo"],
+-                100 * b1["ips_hi"],
++                _ips(ya),
++                _ci(t["b1"]),
++                _ci(t["fr"], 1.0),
+             )
+         )
+     return "\n".join(L)
+ 
+ 
++ACT_SPLITS = (("全部幕", None), ("一幕", (1,)), ("二幕及以后", (2, 3)))
++
++
++def side_by_side(G, Gp, kind="card_reward"):
++    """One kind: every selector x act split, new metric (ya) and old metric (b1)."""
++    L = [
++        "| 选取方式 | 幕 | 行数 (局) | 等行数 | 新指标 打过所在幕 Boss 差 (点) [95% 区间] | 新指标 IPS (点) [区间] | "
++        "旧指标 打过一幕 Boss 差 (点) [区间] | 旧指标 IPS (点) [区间] |",
++        "|---|---|---|---|---|---|---|---|",
++    ]
++    for name, sel, rows in (
++        ("v1c (本版)", "model", G),
++        ("v1b 结构 (同数据重训)", "model_b", G),
++        ("策略网络首选 argmax probs", "policy", Gp),
++        ("全局选取率最高项", "global", G),
++    ):
++        for an, acts in ACT_SPLITS:
++            t = gate_tables(rows, sel, kinds=(kind,), acts=acts)[kind]
++            if t is None:
++                L.append("| %s | %s | <20 行 | | | | | |" % (name, an))
++                continue
++            L.append(
++                "| %s | %s | %d (%d) | %d | %s | %s | %s | %s |"
++                % (
++                    name,
++                    an,
++                    t["ya"]["n"],
++                    t["ya"]["runs"],
++                    t["ya"]["n_match"],
++                    _ci(t["ya"]),
++                    _ips(t["ya"]),
++                    _ci(t["b1"]),
++                    _ips(t["b1"]),
++                )
++            )
++    return "\n".join(L)
++
++
+ # ---------------------------------------------------------------- sensitivity
+ def _skip_j(r):
+     return next(j for j, c in enumerate(r["c"]) if c["a"] == "skip_card_reward")
+@@ -584,15 +723,15 @@ def sensitivity_md(m, fz, rows, names, dev):
+             "| %d | %d | %.1f | %+.4f | %.1f | %.1f |"
+             % (act, n, 100 * ms / n, gap / n, 100 * ps_ / n, 100 * act_s / n)
+         )
+-    L.append(
+-        "\n### 4c. 各英雄一幕前 5 层: 模型首选前 10 张牌与跳过率, 对照策略网络首选 (r0 选牌行, 括号内为当首选的次数)\n"
+-    )
+-    for ch in CHARS6:
+-        idx = [
+-            i
+-            for i, r in enumerate(cr)
+-            if r["ch"] == ch and r["act"] == 1 and (r["fl"] or 99) <= 5
+-        ]
++    for title, cond in (
++        ("4c. 各英雄一幕前 5 层", lambda r: r["act"] == 1 and (r["fl"] or 99) <= 5),
++        ("4d. 各英雄二幕", lambda r: r["act"] == 2),
++    ):
++      L.append(
++        "\n### %s: 模型首选前 10 张牌与跳过率, 对照策略网络首选 (r0 选牌行, 括号内为当首选的次数)\n" % title
++      )
++      for ch in CHARS6:
++        idx = [i for i, r in enumerate(cr) if r["ch"] == ch and cond(r)]
+         if not idx:
+             continue
+         mc, pc = collections.Counter(), collections.Counter()
+@@ -630,60 +769,78 @@ def main():
+     ap.add_argument("--device", default="cuda")
+     ap.add_argument("--min_count", type=int, default=3)
+     ap.add_argument("--threads", type=int, default=4)
+-    ap.add_argument("--skip_lc", type=int, default=0)
++    ap.add_argument("--max_ep", type=int, default=14)
++    ap.add_argument("--debug_frac", type=float, default=1.0, help="< 1: keep this share of runs (debug only)")
+     a = ap.parse_args()
+     torch.set_num_threads(a.threads)
+     dev = a.device if (a.device != "cuda" or torch.cuda.is_available()) else "cpu"
+     os.makedirs(a.out, exist_ok=True)
+     rep = []
+-    runs, rows, names = load(a.data)
+-    log("loaded runs %d rows %d" % (len(runs), len(rows)))
+-    rep.append("## 1. 数据统计\n\n" + stats_md(runs, rows))
++    runs, rows, names, drop = load(a.data, a.debug_frac)
++    log("loaded runs %d rows %d dropped %s" % (len(runs), len(rows), dict(drop)))
++    rep.append(
++        "## 1. 数据统计\n\n- 装载时剔除的局: "
++        + (", ".join("%s %d" % kv for kv in sorted(drop.items())) or "无")
++        + "\n\n"
++        + stats_md(runs, rows)
++    )
+     cnt = collections.Counter()
+     for r in rows:
+         cnt.update(tokens_of_row(r, names))
+     voc = Vocab.build(cnt, a.min_count)
+-    fz = Featurizer(voc, names)
++    fz = Featurizer(voc, names, cross=True)
+     b = build_train(rows, runs, fz)
+-    log("train rows %d vocab %d" % (len(b.rows), len(voc.itos)))
+-    n_par = sum(p.numel() for p in SimValue(len(voc.itos)).parameters())
++    log("train rows %d vocab %d w_act %s" % (len(b.rows), len(voc.itos), b.w_act))
++    n_par = sum(p.numel() for p in SimValue(len(voc.itos), n_cross=N_CROSS).parameters())
++    n_par_b = sum(p.numel() for p in SimValue(len(voc.itos)).parameters())
+     rep.append(
+-        "\n## 2. 模型\n\n- 参数量 %d; 词表 %d; 训练行 %d (r0 %d, t3 %d)。"
++        "\n## 2. 模型\n\n- 参数量 v1c %d / v1b 结构 %d; 词表 %d; 训练行 %d (r0 %d, 小测 %d)。"
+         % (
+             n_par,
++            n_par_b,
+             len(voc.itos),
+             len(b.rows),
+             int((b.fold >= 0).sum()),
+             int((b.fold < 0).sum()),
+         )
+     )
++    na = collections.Counter(b.act.tolist())
++    rep.append(
++        "- 幕权重 (v1c, w = min(5, 一幕行数 / 该幕行数), 全部训练行): "
++        + "; ".join("%d 幕 %d 行 权重 %.2f" % (x, na[x], b.w_act[x]) for x in (1, 2, 3))
++    )
+     inner = np.array([zlib.crc32(("v" + x).encode()) % 10 == 0 for x in b.run])
+     rows_r0_by_fold = collections.defaultdict(list)
+     for r in rows:
+         if r["set"] == "r0":
+             rows_r0_by_fold[fold_of(r["r"])].append(r)
+-    G, held, hist_all, fold_models = [], {"y": [], "p": []}, {}, {}
++    G = []
++    held = {"y": [], "p": [], "pb": [], "act": []}
++    hist_all = {}
+     for f in range(5):
+         tr = np.where((b.fold != f) & ~inner)[0]
+         va = np.where((b.fold != f) & inner)[0]
+-        m, hist = train_model(b, tr, va, len(voc.itos), dev, seed=f)
+-        fold_models[f] = m
+-        hist_all[f] = hist
++        m, hist = train_model(b, tr, va, len(voc.itos), dev, seed=f, max_ep=a.max_ep, v1c=True)
++        mb, hist_b = train_model(b, tr, va, len(voc.itos), dev, seed=f, max_ep=a.max_ep, v1c=False)
++        hist_all[f] = (hist, hist_b)
+         log(
+-            "fold %d trained, epochs %d, best val %.4f"
+-            % (f, len(hist), min(h[2] for h in hist))
++            "fold %d trained, v1c epochs %d best val %.4f; v1b-struct epochs %d best val %.4f"
++            % (f, len(hist), min(h[2] for h in hist), len(hist_b), min(h[2] for h in hist_b))
+         )
+         te = np.where(b.fold == f)[0]
+         held["y"].append(b.Y[te])
++        held["act"].append(b.act[te])
+         held["p"].append(predict(m, b.E[te], b.S[te], b.C[te], dev))
++        held["pb"].append(predict(mb, b.E[te], b.S[te], b.C[te], dev))
+         rates = pick_rates(
+             [r for g, rs in rows_r0_by_fold.items() if g != f for r in rs], names
+         )
+         ev = [r for r in rows_r0_by_fold[f] if is_uniform(r) and len(r["c"]) > 1]
+         P = score_rows(m, fz, ev, dev)
+-        for r, ps in zip(ev, P):
+-            sc = np.array([x[5] for x in ps])
+-            top = int(np.argmax(sc))
++        Pb = score_rows(mb, fz, ev, dev)
++        for r, ps, psb in zip(ev, P, Pb):
++            top = int(np.argmax(np.array([x[5] for x in ps])))
++            top_b = int(np.argmax(np.array([x[5] for x in psb])))
+             pol = (
+                 int(np.argmax(r["pr"]))
+                 if r.get("pr") and len(r["pr"]) == len(r["c"])
+@@ -692,21 +849,25 @@ def main():
+             rt = [rates.get(r["k"] + "|" + item_key(r, c, names), 0.0) for c in r["c"]]
+             gtop = int(np.argmax(rt))
+             o = runs[r["r"]]
++            ac = act3(r["act"])
+             G.append(
+                 {
+                     "r": r["r"],
+                     "m": r["m"],
+                     "k": r["k"],
+-                    "act": r["act"],
++                    "act": ac,
+                     "n": len(r["c"]),
+                     "ci": r["ci"],
+                     "top": top,
++                    "top_b": top_b,
+                     "pol": pol,
+                     "gtop": gtop,
+                     "model": top == r["ci"],
++                    "model_b": top_b == r["ci"],
+                     "policy": pol == r["ci"],
+                     "global": gtop == r["ci"],
+                     "pol_ok": pol >= 0,
++                    "ya": o[ACT_Y[ac]],
+                     "b1": o["b1"],
+                     "b2": o["b2"],
+                     "fr": o["fr"] or 0,
+@@ -715,64 +876,80 @@ def main():
+                     "fold": f,
+                 }
+             )
+-    Yh, Ph = np.concatenate(held["y"]), np.concatenate(held["p"])
++        del m, mb
++    Yh, Ph, Pbh = (np.concatenate(held[k]) for k in ("y", "p", "pb"))
++    Ah = np.concatenate(held["act"])
+     rep.append(
+-        "- 结构: 元素集合 = 牌组每张牌 (牌 id + 升级) / 遗物 / 药水 / 候选项效果元素 (加入 / 删除 / 事件选项标记), "
+-        "每个元素 = 词嵌入 + 类型嵌入 + 标志嵌入 (状态内 / 候选加入 / 候选删除 / 候选点名); 上下文元素 = 标量 (选后牌组各类型张数, "
+-        "牌组大小, 升级数, 平均费用, 攻击占比, 血量, 选后金币, 幕 / 层 / 路径长度, 难度) + 英雄 + 决策类别 + 本幕 Boss; "
+-        "2 层自注意力 (d 64, 4 头, 前馈 128), 读出 = 上下文元素输出 + 均值池化 -> 5 头 (四个里程碑 logit + 到达层数/50)。"
+-        "候选项的效果元素和牌组每张牌互相注意, 所以 '牌组缺什么' 与候选项有结构上的交互, 不是相加。"
++        "- v1c 结构: v1b 的元素集合 + 2 层自注意力不变; 标量后接 %d 个交叉特征 (选后牌组 攻击 / 技能 / 能力 占比; "
++        "选后基础打击+防御占比, 基础打击张数 / 5, 基础防御张数 / 5; 候选加入牌类型独热 (攻击 / 技能 / 能力 / 其他); "
++        "候选删除牌类型独热; 选前牌组与加入牌同类型张数 / 15 及占比; 选前已有同名牌张数 / 3; 删除的是否基础打击/防御; "
++        "加入牌类型 x 选前牌组三类型占比 (3x3); 加入牌费用 / 3; 牌组无增删标志; 求解器档位 (Low 0 / Medium 1/3 / "
++        "High 2/3 / VeryHigh 1))。交叉特征 + 4 个嵌入余弦汇总 (加入牌 vs 牌组每张牌: 平均 / 最大; 删除牌同) 经单独 MLP "
++        "直接进读出层 (与上下文元素输出、均值池化拼接); 交叉特征也进上下文元素的标量 MLP。" % N_CROSS
+     )
+     rep.append(
+-        "- 训练: AdamW lr 2e-3 OneCycle, batch 512, 最多 14 轮, 内部验证 (训练折中按局 10%%) 早停 3 轮; 设备 %s。"
+-        % dev
++        "- 训练: AdamW lr 2e-3 OneCycle, batch 512, 最多 %d 轮, 内部验证 (训练折中按局 10%%) 早停 3 轮 "
++        "(v1c 验证损失同样按幕加权); 设备 %s。v1b 结构 = 同数据、同折、同种子, 不加交叉特征 / 幕权重 / 档位。"
++        % (a.max_ep, dev)
+     )
+-    rep.append(
+-        "- 交叉拟合留出 (r0 全部行, 五折合并, 被选项选后局面): "
+-        + ", ".join(
+-            "%s AUC %.3f" % (k, auc(Yh[:, i], Ph[:, i])) for i, k in enumerate(MS)
++    for nm, PP in (("v1c", Ph), ("v1b 结构", Pbh)):
++        rep.append(
++            "- 交叉拟合留出 %s (r0 全部行, 五折合并, 被选项选后局面): " % nm
++            + ", ".join(
++                "%s AUC %.3f" % (k, auc(Yh[:, i], PP[:, i])) for i, k in enumerate(MS)
++            )
++            + "; 到达层数 MAE %.2f" % float(np.mean(np.abs(Yh[:, 4] * 50 - PP[:, 4])))
++            + "; 所在幕 Boss AUC 分幕: "
++            + ", ".join(
++                "%d 幕 %.3f" % (x, auc(Yh[Ah == x, x - 1], PP[Ah == x, x - 1]))
++                for x in (1, 2, 3)
++            )
+         )
+-        + "; 到达层数 MAE %.2f" % float(np.mean(np.abs(Yh[:, 4] * 50 - Ph[:, 4])))
+-    )
+     rep.append(
+-        "- 各折轮数 / 最好内部验证损失: "
++        "- 各折轮数 / 最好内部验证损失 (v1c | v1b 结构): "
+         + "; ".join(
+-            "折%d %d轮 %.4f" % (f, len(h), min(x[2] for x in h))
+-            for f, h in hist_all.items()
++            "折%d %d轮 %.4f | %d轮 %.4f"
++            % (f, len(h), min(x[2] for x in h), len(hb), min(x[2] for x in hb))
++            for f, (h, hb) in hist_all.items()
+         )
+     )
++    Gp = [x for x in G if x["pol_ok"]]
+     rep.append(
+-        "\n## 3. 离线闸门 (只用均匀随机探索行, 五折交叉拟合; 差值 = 等 - 不等, 单位百分点 / 层; 按局自助 2000 次)\n"
++        "\n## 3. 离线闸门 (只用 r0 均匀随机探索行且候选 > 1, 五折交叉拟合; 差值 = 等 - 不等, 单位百分点 / 层; "
++        "按局自助 2000 次; 新指标 = 打过决策所在幕的 Boss)\n"
+     )
+     rep.append(
+-        "### 3a. 闸门 (模型最高分项), 两台合计\n\n"
+-        + fmt_gate(gate_tables(G, "model"), "gate")
++        "### 3a. 闸门 (v1c 最高分项), 两台合计, 全部幕\n\n" + fmt_gate(gate_tables(G, "model"), judge=True)
+     )
++    for an, acts in ACT_SPLITS[1:]:
++        rep.append(
++            "\n### 3a-%s. 同上, 只 %s 的行 (只报)\n\n" % (an, an)
++            + fmt_gate(gate_tables(G, "model", acts=acts))
++        )
+     for mach in sorted({x["m"] for x in G}):
+         rep.append(
+-            "\n### 3a-%s. 同上, 只 %s (只报)\n\n" % (mach, mach)
+-            + fmt_gate(gate_tables(G, "model", machine=mach), "m")
++            "\n### 3a-%s. 同上, 只 %s, 全部幕 (只报)\n\n" % (mach, mach)
++            + fmt_gate(gate_tables(G, "model", machine=mach))
+         )
+-    Gp = [x for x in G if x["pol_ok"]]
+     rep.append(
+-        "\n### 3b. 对照 (a): 策略网络首选 (argmax probs) 当最高分项, 两台合计\n\n"
+-        + fmt_gate(gate_tables(Gp, "policy"), "a")
++        "\n### 3b. 选牌并排对比 (同一批闸门行; 策略网络行 = 有 probs 的行)\n\n" + side_by_side(G, Gp)
++    )
++    rep.append(
++        "\n### 3c. v1b 结构 (同数据重训), 全部幕, 各类\n\n" + fmt_gate(gate_tables(G, "model_b"))
+     )
+     rep.append(
+-        "\n### 3c. 对照 (b): 全局选取率最高项 (选取率 = 训练折 r0 全部行里 被选次数 / 出现次数), 两台合计\n\n"
+-        + fmt_gate(gate_tables(G, "global"), "b")
++        "\n### 3d. 对照 (a): 策略网络首选 (argmax probs), 全部幕, 各类\n\n" + fmt_gate(gate_tables(Gp, "policy"))
+     )
+-    G1 = [x for x in G if x["act"] == 1]
+     rep.append(
+-        "\n### 3d. 补充 (不作判): 只用一幕的行 (二幕以后 '打过一幕 Boss' 恒为 1)\n\n模型:\n\n"
+-        + fmt_gate(gate_tables(G1, "model"), "s")
+-        + "\n\n策略网络:\n\n"
+-        + fmt_gate(gate_tables([x for x in G1 if x["pol_ok"]], "policy"), "s")
++        "\n### 3e. 对照 (b): 全局选取率最高项 (训练折 r0 全部行 被选次数 / 出现次数), 全部幕, 各类\n\n"
++        + fmt_gate(gate_tables(G, "global"))
+     )
+     json.dump(G, open(os.path.join(a.out, "gate_rows.json"), "w"))
++    open(os.path.join(a.out, "report.md"), "w").write("\n".join(rep) + "\n")
++    log("gate written")
+     tr = np.where(~inner)[0]
+     va = np.where(inner)[0]
+-    full, hist = train_model(b, tr, va, len(voc.itos), dev, seed=11)
++    full, hist = train_model(b, tr, va, len(voc.itos), dev, seed=11, max_ep=a.max_ep, v1c=True)
+     log("full model trained, epochs %d" % len(hist))
+     md = os.path.join(a.out, "model")
+     os.makedirs(md, exist_ok=True)
+@@ -781,8 +958,11 @@ def main():
+     json.dump(names, open(os.path.join(md, "names.json"), "w"))
+     json.dump(
+         {
++            "version": "v1c",
+             "score": "mean(P(b1), P(b2), P(b3a), P(win))",
+             "n_params": n_par,
++            "n_cross": N_CROSS,
++            "w_act": b.w_act,
+             "train_rows": len(b.rows),
+             "runs": len(runs),
+             "epochs": len(hist),
+@@ -791,79 +971,9 @@ def main():
+         indent=1,
+     )
+     rep.append(
+-        "\n## 4. 牌组敏感性 (只报, 全量模型)\n\n"
++        "\n## 4. 牌组敏感性与行为 (只报, v1c 全量模型)\n\n"
+         + sensitivity_md(full, fz, rows, names, dev)
+     )
+-    if not a.skip_lc:
+-        rep.append(
+-            "\n## 5. 学习曲线 (留出 = 折 0 的 r0 局; 训练 = 其余四折 r0 的 25% / 50% / 100% 局 + 全部 t3 局)\n"
+-        )
+-        rep.append(
+-            "| r0 训练比例 | r0 训练局 | 留出 一幕 Boss AUC | 二幕 Boss AUC | 一幕 Boss logloss | 选牌闸门差 (点) [区间] | "
+-            "选牌 IPS (点) [区间] |\n|---|---|---|---|---|---|---|"
+-        )
+-        te = np.where(b.fold == 0)[0]
+-        ev0 = [
+-            r
+-            for r in rows_r0_by_fold[0]
+-            if is_uniform(r) and len(r["c"]) > 1 and r["k"] == "card_reward"
+-        ]
+-        for frac in (0.25, 0.5, 1.0):
+-            sub = np.array(
+-                [(zlib.crc32(("lc" + x).encode()) % 1000) < frac * 1000 for x in b.run]
+-            )
+-            trs = np.where((b.fold != 0) & ~inner & ((b.fold < 0) | sub))[0]
+-            if frac == 1.0:
+-                m = fold_models[0]
+-            else:
+-                m, _ = train_model(
+-                    b,
+-                    trs,
+-                    np.where((b.fold != 0) & inner)[0],
+-                    len(voc.itos),
+-                    dev,
+-                    seed=100,
+-                )
+-            p = predict(m, b.E[te], b.S[te], b.C[te], dev)
+-            y = b.Y[te]
+-            ll = float(
+-                -np.mean(
+-                    y[:, 0] * np.log(np.clip(p[:, 0], 1e-6, 1))
+-                    + (1 - y[:, 0]) * np.log(np.clip(1 - p[:, 0], 1e-6, 1))
+-                )
+-            )
+-            P0 = score_rows(m, fz, ev0, dev)
+-            gg = [
+-                {
+-                    "r": r["r"],
+-                    "k": "card_reward",
+-                    "m": r["m"],
+-                    "n": len(r["c"]),
+-                    "model": int(np.argmax([x[5] for x in ps])) == r["ci"],
+-                    "b1": runs[r["r"]]["b1"],
+-                    "b2": runs[r["r"]]["b2"],
+-                    "fr": runs[r["r"]]["fr"] or 0,
+-                }
+-                for r, ps in zip(ev0, P0)
+-            ]
+-            t = gate_tables(gg, "model", kinds=("card_reward",))["card_reward"]
+-            n_r0 = len(set(b.run[trs][b.fold[trs] >= 0]))
+-            rep.append(
+-                "| %.2f | %d | %.3f | %.3f | %.4f | %+.2f [%+.2f, %+.2f] | %+.2f [%+.2f, %+.2f] |"
+-                % (
+-                    frac,
+-                    n_r0,
+-                    auc(y[:, 0], p[:, 0]),
+-                    auc(y[:, 1], p[:, 1]),
+-                    ll,
+-                    100 * t["b1"]["diff"],
+-                    100 * t["b1"]["lo"],
+-                    100 * t["b1"]["hi"],
+-                    100 * t["b1"]["ips"],
+-                    100 * t["b1"]["ips_lo"],
+-                    100 * t["b1"]["ips_hi"],
+-                )
+-            )
+     open(os.path.join(a.out, "report.md"), "w").write("\n".join(rep) + "\n")
+     log("done")
+ 
+diff --git a/sts2ai/scorer/test_sim_feat.py b/sts2ai/scorer/test_sim_feat.py
+index 5b1d623..693ac17 100644
+--- a/sts2ai/scorer/test_sim_feat.py
++++ b/sts2ai/scorer/test_sim_feat.py
+@@ -90,3 +90,65 @@ def test_ancient_option_maps_to_relic():
+     fz = _fz([r])
+     ((els, sc),) = fz.after(r, 0)
+     assert fz.v.itos[els[0][0]] == "R:Arcane Scroll"
++
++
++def test_v1c_cross_features():
++    from sts2ai.scorer.sim_feat import N_CROSS, N_SCAL
++
++    r = _row(
++        "card_reward",
++        [
++            {"a": "select_card_reward", "card": ["CARD.BASH", 0, "Attack", 2]},
++            {"a": "skip_card_reward"},
++        ],
++        deck=[
++            ["CARD.STRIKE_IRONCLAD", 0, "Attack", 1],
++            ["CARD.DEFEND_IRONCLAD", 0, "Skill", 1],
++            ["CARD.BASH", 0, "Attack", 2],
++        ],
++        prof="VeryHigh",
++    )
++    cnt = collections.Counter(tokens_of_row(r, {}))
++    fz = Featurizer(Vocab.build(cnt, 1), {}, cross=True)
++    ((els, sc),) = fz.after(r, 0)
++    x = sc[N_SCAL:]
++    assert len(sc) == N_SCAL + N_CROSS
++    assert abs(x[0] - 3 / 4) < 1e-9 and abs(x[1] - 1 / 4) < 1e-9  # after-deck attack / skill share
++    assert abs(x[3] - 2 / 4) < 1e-9 and x[4] == 1 / 5 and x[5] == 1 / 5  # basics
++    assert x[6:10] == [1.0, 0.0, 0.0, 0.0] and x[10:14] == [0.0] * 4  # added Attack, nothing removed
++    assert abs(x[14] - 2 / 15) < 1e-9 and abs(x[15] - 2 / 3) < 1e-9 and abs(x[16] - 1 / 3) < 1e-9
++    assert abs(x[18] - 2 / 3) < 1e-9 and x[19] == 1 / 3 and x[21:27] == [0.0] * 6  # attack x deck shares
++    assert abs(x[27] - 2 / 3) < 1e-9 and x[28] == 0.0 and x[29] == 1.0
++    ((_, sk),) = fz.after(r, 1)
++    assert sk[N_SCAL + 28] == 1.0 and sk[N_SCAL + 6 : N_SCAL + 10] == [0.0] * 4
++    assert Featurizer(fz.v, {}).after(r, 0)[0][1] == sc[:N_SCAL]  # v1b scalars unchanged
++
++
++def test_v1c_remove_cross_and_model_shapes():
++    import numpy as np
++    import torch
++
++    from sts2ai.scorer.sim_feat import N_CROSS, N_SCAL, pack
++    from sts2ai.scorer.sim_model import SimValue
++
++    rm = _row(
++        "remove",
++        [{"a": "select_cards", "cards": [["CARD.STRIKE_IRONCLAD", 0, "Attack", 1]]}],
++        deck=[["CARD.STRIKE_IRONCLAD", 0, "Attack", 1], ["CARD.DEFEND_IRONCLAD", 0, "Skill", 1]],
++    )
++    cnt = collections.Counter(tokens_of_row(rm, {}))
++    fz = Featurizer(Vocab.build(cnt, 1), {}, cross=True)
++    ((els, sc),) = fz.after(rm, 0)
++    x = sc[N_SCAL:]
++    assert x[10:14] == [1.0, 0.0, 0.0, 0.0] and x[17] == 1.0 and abs(x[29] - 1 / 3) < 1e-9
++    E, S, C = pack([(els, sc)], [fz.cats(rm)])
++    Et, St = torch.from_numpy(E.astype(np.int64)), torch.from_numpy(S)
++    Ct = torch.from_numpy(C.astype(np.int64))
++    m = SimValue(len(fz.v.itos), n_cross=N_CROSS)
++    m.train(False)
++    assert m(Et, St, Ct).shape == (1, 5)
++    d = m._emb_dots(Et)
++    assert d.shape == (1, 4) and float(d[0, 0]) == 0.0 and float(d[0, 2]) != 0.0  # removed only
++    mb = SimValue(len(fz.v.itos))
++    mb.train(False)
++    assert mb(Et, St[:, :N_SCAL], Ct).shape == (1, 5) and "n_cross" not in mb.cfg

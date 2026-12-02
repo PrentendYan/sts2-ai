@@ -1,0 +1,7 @@
+{
+ "test_rows": 315353,
+ "test_runs": 9648,
+ "gate_rows": 117259,
+ "gate_runs": 9642,
+ "v2_gate_rows": 36742
+}

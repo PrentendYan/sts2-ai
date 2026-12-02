@@ -1,0 +1,4 @@
+sd = {
+        k: (v.float() if v.is_floating_point() else v).numpy()
+        for k, v in ck["net"].items()
+    }

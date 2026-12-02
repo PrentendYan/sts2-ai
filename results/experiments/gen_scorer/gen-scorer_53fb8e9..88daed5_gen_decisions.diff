@@ -1,0 +1,174 @@
+diff --git a/sts2ai/gen_decisions.py b/sts2ai/gen_decisions.py
+index c09e8fb..bfaf43e 100644
+--- a/sts2ai/gen_decisions.py
++++ b/sts2ai/gen_decisions.py
+@@ -17,6 +17,15 @@ uniform pick with that probability; event choices use --explore_eps_event. Event
+ (options_all, with text_key). The solver uses hidden information inside the engine; the records only carry
+ the whitelisted visible view (decision_log.visible_view).
+ 
++Drafting (--draft): policy (default) as above. scorer_value / scorer_imit: at the five recorded kinds, a step that is
++not an exploration step takes the candidate with the highest score of the human-data scorer (sts2ai.scorer.infer,
++files in --scorer_dir: best.pt vocab.json prices.json engine_table.json [changed_cards.json]); scorer_value uses the
++value score (win probability after the option), scorer_imit the imitation score (value score for events, which have
++no imitation head). A decision with any candidate the scorer cannot score (event card_select, unseen event option,
++unknown card / relic, scorer error) falls back to the policy; so does a shop screen after SHOP_CAP scorer purchases
++(loop guard). Records carry draft_by (scorer / policy / explore), the scorer's per-candidate scores and the fallback
++reason; run records carry per-kind counts (draft.by_kind). The scorer runs on the worker's CPU (torch 1 thread).
++
+ Runs: index i in [--start, --start + --n); seed "<seed_prefix>_<i:07d>"; character = chars[i % len(chars)];
+ or drawn from --char_weights; ascension drawn from --asc_mix (e.g. 10:0.7,5:0.2,0:0.1) with a per-index rng (or fixed --asc). Seeds with prefix
+ acc_ are reserved for acceptance tests and refused unless --allow_acc_seeds 1.
+@@ -50,6 +59,7 @@ import sts2ai.decision_log as DL
+ from sts2ai.fight_log import COMBAT_ROOMS, FightTracker
+ 
+ _W = {}  # per-worker globals (actor, args)
++SHOP_CAP = 12  # scorer-driven purchases on one shop screen before the policy takes over (loop guard)
+ 
+ 
+ def parse_asc_mix(s):
+@@ -222,6 +232,28 @@ def _make_actor_cls():
+                 None,
+             )
+             self.last_src, self.need_reset, self.solver_errs = None, True, []
++            self.draft, self.scorer = "policy", None
++            self.dcount, self.dwhy, self.shop_key, self.shop_n, self.extra = {}, {}, None, 0, None
++
++        def _scorer_pick(self, st, kind, src, acts):
++            """(index, per-candidate scores, None) or (None, scores or None, fallback reason)."""
++            rec = {"char": self.log.head["char"], "asc": self.log.head["asc"], "kind": kind, "source": src,
++                   "visible": DL.visible_view(st), "path": [list(x) for x in self.log.path],
++                   "candidates": DL.candidates(st, acts)}
++            try:
++                res = self.scorer.score(rec)
++            except Exception as e:  # scorer bug / unexpected record: policy decides, reason is counted
++                return None, None, "scorer_error %s" % type(e).__name__
++            cs = [{"k": c["k"], "score": c["score"], "imitation": c.get("imitation"),
++                   **({"reason": c["reason"]} if c.get("reason") else {})} for c in res["candidates"]]
++            if res.get("state_unknown"):
++                cs.append({"state_unknown": res["state_unknown"][:4]})
++            miss = [c for c in res["candidates"] if c["score"] is None]
++            if miss or not res["candidates"]:
++                return None, cs, "unscored: %s" % (miss[0]["reason"] or "").split(":")[0] if miss else "empty"
++            key = "imitation" if self.draft == "scorer_imit" and kind != "event" else "score"
++            vals = [c[key] for c in res["candidates"]]
++            return int(max(range(len(vals)), key=lambda j: vals[j])), cs, None
+ 
+         def _solver_pick(self, st, acts):
+             """Index of the solver's move in acts (appending a select_cards pick the action list lacks), or None."""
+@@ -306,6 +338,28 @@ def _make_actor_cls():
+                     e = DL.explore_pick(self.rr, n, self.eps)
+                     if e is not None:
+                         a, expl, esrc = e, True, "eps"
++                dby, scs, why = ("explore" if expl else "policy"), None, None
++                if self.scorer is not None and not expl:
++                    sk = (ctx.get("act"), ctx.get("floor"))
++                    if kind == "shop" and sk != self.shop_key:
++                        self.shop_key, self.shop_n = sk, 0
++                    if kind == "shop" and self.shop_n >= SHOP_CAP:
++                        why = "shop_cap"
++                    else:
++                        j, scs, why = self._scorer_pick(st, kind, src, acts[:n])
++                        if j is not None:
++                            a, dby = j, "scorer"
++                            if kind == "shop":
++                                self.shop_n += 1
++                c = self.dcount.setdefault(kind, {"scorer": 0, "fallback": 0, "explore": 0, "policy": 0})
++                c["fallback" if why else dby] += 1
++                if why:
++                    self.dwhy[why] = self.dwhy.get(why, 0) + 1
++                self.extra = {"draft_by": dby}
++                if scs is not None:
++                    self.extra["scorer"] = scs
++                if why:
++                    self.extra["draft_fallback"] = why
+                 self.pending = (st, kind, src, acts[:n], p, a, pol, expl, esrc)
+             return a, 0.0, float(v[0])
+ 
+@@ -319,6 +373,7 @@ def _make_actor_cls():
+             self.fl = FightTracker()
+             self.solver_errs = []
+             self.prev, self.pending, self.need_reset = None, None, True
++            self.dcount, self.dwhy, self.shop_key, self.shop_n, self.extra = {}, {}, None, 0, None
+             pid0 = self.env.proc.pid if self.env.proc is not None else None
+             c0 = engine_cpu(self.env)
+             meter = {}
+@@ -353,6 +408,8 @@ def _make_actor_cls():
+                         )
+                         if pesrc:
+                             drec["explore_src"] = pesrc
++                        if self.extra:
++                            drec.update(self.extra)
+                         self.log.after(drec, self.state)
+                     elif kind is not None:
+                         self.log.forced[kind] += 1
+@@ -425,6 +482,14 @@ def init_worker(wid, a):
+         actor.env.reuse_runs, actor.env.timeout = a.reuse, a.timeout
+     actor.g2 = G2
+     actor.setup(net, bool(a.greedy), a.explore_eps, a.explore_eps_remove, a.explore_eps_event, solver)
++    if a.draft != "policy":
++        from sts2ai.scorer.infer import Scorer
++
++        d = a.scorer_dir
++        ch = os.path.join(d, "changed_cards.json")
++        actor.draft = a.draft
++        actor.scorer = Scorer(os.path.join(d, "best.pt"), os.path.join(d, "vocab.json"),
++                              os.path.join(d, "engine_table.json"), changed_path=ch if os.path.exists(ch) else "")
+     _W.update(actor=actor, args=a)
+     return actor
+ 
+@@ -471,6 +536,18 @@ def versions(a, env):
+     }
+ 
+ 
++def final_view(last):
++    """Deck / relic summary of the last state reached (empty when there is none)."""
++    if not last or not (last.get("player") or {}).get("deck"):
++        return {}
++    v = DL.visible_view(last)
++    types = {}
++    for c in v["deck"]:
++        types[c.get("type", "UNKNOWN")] = types.get(c.get("type", "UNKNOWN"), 0) + 1
++    return {"deck_size": len(v["deck"]), "deck_types": types, "n_relics": len(v["relics"]),
++            "deck": [c.get("id") or c.get("name") for c in v["deck"]]}
++
++
+ def play_task(task, a):
+     char, seed, asc, run_id, idx = task
+     actor = _W["actor"]
+@@ -494,6 +571,9 @@ def play_task(task, a):
+         wall_s=round(meter.get("wall", 0.0), 2),
+         fights=fl.fights,
+         solver_errors=actor.solver_errs,
++        draft={"mode": a.draft, "by_kind": actor.dcount, "fallback_reasons": actor.dwhy},
++        final=final_view(last),
++        floors_reached=len(log.path),
+         versions=versions(a, actor.env),
+         settings={
+             "profile": a.solver_profile,
+@@ -506,6 +586,8 @@ def play_task(task, a):
+             "asc_mix": a.asc_mix,
+             "greedy": a.greedy,
+             "ckpt": a.ckpt,
++            "draft": a.draft,
++            "scorer_dir": a.scorer_dir,
+         },
+     )
+     return rr, log.records
+@@ -674,8 +756,17 @@ def main():
+         help="niceness increment of the workers (engines inherit)",
+     )
+     ap.add_argument("--engine_log", type=int, default=0, help="1: engine stderr to out_dir/logs (verbose)")
++    ap.add_argument("--draft", choices=("policy", "scorer_value", "scorer_imit"), default="policy",
++                    help="who picks at the five recorded kinds on non-exploration steps")
++    ap.add_argument("--scorer_dir", default="", help="best.pt vocab.json prices.json engine_table.json "
++                    "[changed_cards.json] (with --draft scorer_*)")
+     ap.add_argument("--out_dir", required=True)
+     a = ap.parse_args()
++    if a.draft != "policy" and not all(
++        os.path.exists(os.path.join(a.scorer_dir, f)) for f in ("best.pt", "vocab.json", "prices.json",
++                                                                "engine_table.json")):
++        raise SystemExit("--draft %s needs --scorer_dir with best.pt vocab.json prices.json engine_table.json"
++                         % a.draft)
+     check_seed_prefix(a.seed_prefix, a.allow_acc_seeds)
+     if a.asc_mix:
+         parse_asc_mix(a.asc_mix)

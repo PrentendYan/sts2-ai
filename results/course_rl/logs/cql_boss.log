@@ -1,0 +1,8 @@
+14:52:23 loaded ds rows 3164281 states 17445526 train 2541705 val 307223 (9 s)
+14:58:38 CQL ep 0 val q-bce 0.3595 conservative 1.0372
+15:04:50 CQL ep 1 val q-bce 0.3536 conservative 1.0294
+15:11:01 CQL ep 2 val q-bce 0.3481 conservative 1.0283
+15:17:14 CQL ep 3 val q-bce 0.3481 conservative 1.0231
+15:23:25 CQL ep 4 val q-bce 0.3424 conservative 1.0197
+15:29:37 CQL ep 5 val q-bce 0.3435 conservative 1.0208
+15:29:37 done /course_rl/runs/cql_boss 37.4 min

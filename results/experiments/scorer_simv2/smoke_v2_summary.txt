@@ -1,0 +1,19 @@
+smk_v2_0000000_Ironclad_A10 ok abn False end 2 8 b1 True
+  by_kind {"relic": {"scorer": 2, "fallback": 0, "explore": 0, "policy": 0}, "map": {"scorer": 9, "fallback": 0, "explore": 0, "policy": 0}, "card_reward": {"scorer": 10, "fallback": 0, "explore": 0, "policy": 0}, "event": {"scorer": 5, "fallback": 0, "explore": 0, "policy": 0}, "shop": {"scorer": 3, "fallback": 0, "explore": 0, "policy": 0}, "rest": {"scorer": 5, "fallback": 0, "explore": 0, "policy": 0}} fallback {}
+smk_v2_0000001_Silent_A10 ok abn False end 2 16 b1 True
+  by_kind {"relic": {"scorer": 2, "fallback": 0, "explore": 0, "policy": 0}, "card_reward": {"scorer": 17, "fallback": 0, "explore": 0, "policy": 0}, "map": {"scorer": 10, "fallback": 0, "explore": 0, "policy": 0}, "event": {"scorer": 7, "fallback": 0, "explore": 0, "policy": 0}, "shop": {"scorer": 2, "fallback": 0, "explore": 0, "policy": 0}, "rest": {"scorer": 8, "fallback": 0, "explore": 0, "policy": 0}} fallback {}
+('card_reward', 'event', 'scorer', None) 3
+('card_reward', 'reward', 'scorer', None) 24
+('event', 'event', 'scorer', None) 9
+('event', 'event_card_select', 'scorer', None) 3
+('map', 'map', 'scorer', None) 19
+('relic', 'ancient', 'scorer', None) 4
+('rest', 'rest_site', 'scorer', None) 13
+('shop', 'shop', 'scorer', None) 5
+[远程路径略]
+[远程路径略]
+0 [远程路径略]
+0 [远程路径略]
+0 [远程路径略]
+0 [远程路径略]
+0 total

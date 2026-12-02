@@ -1,0 +1,8 @@
+SpireAdvisor Mac package (unofficial repack, not published)
+
+- SpireAdvisor v1.6.2, MIT, (c) YuuLuo - https://github.com/YuuLuo/spire-advisor
+  Source commit 909ead3a0c821578c0c9d291bd1d75ad1b965ed4. SpireAdvisor.dll was compiled from that commit's mod/
+  sources (dotnet SDK 9.0.318, Release); server/ and vocab/ are that commit's files, unmodified. See LICENSE-SpireAdvisor.txt.
+- SpireNet, MIT, (c) YuuLuo - https://github.com/YuuLuo/spirenet . Weights are NOT included; download them from the
+  v2.1 release. SpireNet-SHA256SUMS.txt is that repo's models/SHA256SUMS. See LICENSE-SpireNet.txt.
+- No Slay the Spire 2 game files are included. Slay the Spire 2 is (c) Mega Crit.

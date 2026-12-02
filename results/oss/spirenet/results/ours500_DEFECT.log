@@ -1,0 +1,59 @@
+{
+ "info": {
+  "checkpoint": "../checkpoints/DEFECT-S48-v31332-ema.pt",
+  "version": 31332,
+  "mode": "greedy",
+  "weights": "ema",
+  "habit": "baseline",
+  "commit_select": true,
+  "commit_select_trained": true,
+  "removal_rule": "configs/removal-ratings.json",
+  "removal_rule_trained": true,
+  "rules_mode": "free",
+  "rules_mode_trained": "free",
+  "mask_reward_relic_before_card": true,
+  "mask_reward_relic_before_card_trained": true,
+  "mask_dominated_potion_discard": false,
+  "mask_dominated_potion_discard_trained": false,
+  "reset_flags": 6939,
+  "log_offers": true,
+  "act3_door_telemetry": true
+ },
+ "panel": "ours-DEFECT-a10-ours500",
+ "result": "/oss_eval/spirenet/results/ours500_DEFECT/ours-DEFECT-a10-ours500/v31332-baseline.json",
+ "summary": {
+  "DEFECT|A10": {
+   "n": 500,
+   "wins": 453,
+   "win_rate": 0.906,
+   "lo": 0.8772354441116522,
+   "hi": 0.9285735914236611,
+   "lower_one_sided": 0.882294601758767,
+   "failures": {},
+   "mean_floor": 47.972
+  },
+  "all": {
+   "n": 500,
+   "wins": 453,
+   "win_rate": 0.906,
+   "lo": 0.8772354441116522,
+   "hi": 0.9285735914236611,
+   "lower_one_sided": 0.882294601758767,
+   "failures": {},
+   "mean_floor": 47.972
+  }
+ },
+ "partial": false,
+ "games": 500,
+ "gamelogs_kept": 0,
+ "seconds": 1123.139391114004,
+ "decisions": 459665,
+ "games_at_cap": 0,
+ "rules": {
+  "removal_prompts": 1555,
+  "removal_rule": 1324,
+  "removal_other": 231,
+  "removal_cancel": 0,
+  "removal_fewer": 0
+ }
+}

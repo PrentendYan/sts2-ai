@@ -1,0 +1,15 @@
+09:53:59 loaded ds rows 3164281 states 17445526 train 2541705 val 307223 (9 s)
+09:54:58 V ep 0 val bce 0.0712
+09:55:59 V ep 1 val bce 0.0935
+09:56:52 V ep 2 val bce 0.1171
+09:58:02 V ep 3 val bce 0.1206
+09:58:20 adv {'mean': -0.0015414643567055464, 'std': 0.09636401385068893, 'q01': -0.21375127136707306, 'q99': 0.39998283982276917} w {'mean': 1.0270271301269531, 'max': 7.388899326324463, 'clipped_share': 0.0, 'ess_share': 0.8378986716270447}
+10:03:14 policy ep 0 train 1.0749 val weighted nll 1.0258
+10:08:07 policy ep 1 train 1.0204 val weighted nll 1.0161
+10:13:00 policy ep 2 train 1.0137 val weighted nll 1.0123
+10:17:52 policy ep 3 train 1.0093 val weighted nll 1.0104
+10:22:45 policy ep 4 train 1.0060 val weighted nll 1.0091
+10:27:40 policy ep 5 train 1.0056 val weighted nll 1.0074
+10:32:35 policy ep 6 train 1.0047 val weighted nll 1.0067
+10:37:28 policy ep 7 train 1.0023 val weighted nll 1.0065
+10:37:28 done /course_rl/runs/awr_win 43.6 min

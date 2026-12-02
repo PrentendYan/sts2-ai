@@ -1,0 +1,519 @@
+sts2ai/decision_log.py       | 135 ++++++++++++++++++++++++++++++++++++---
+ sts2ai/gen_decisions.py      | 148 +++++++++++++++++++++++++++++++++++--------
+ sts2ai/scorer/convert_sim.py |   3 +
+ sts2ai/scorer/sim_extract.py |  12 +++-
+ sts2ai/teacher_env.py        |  12 +++-
+ sts2ai/test_decision_log.py  | 107 ++++++++++++++++++++++++++++++-
+ sts2ai/test_gen_solver.py    |  73 +++++++++++++++++++++
+ 7 files changed, 447 insertions(+), 43 deletions(-)
+
+--- Changes ---
+
+sts2ai/decision_log.py
+  @@ -1,14 +1,18 @@
+  -Five decision kinds are recorded (KINDS):
+  +Seven decision kinds are recorded (ALL_KINDS = KINDS + NEW_KINDS); KINDS keeps the original five:
+     card_reward  engine "card_reward" (combat reward or event card reward) and "bundle_select" (pick 1 of N packs)
+     shop         engine "shop": buy_card / buy_relic / buy_potion / remove_card / leave_room, one record per purchase
+     relic        engine "event_choice" of an Ancient (Neow and act-start ancients: options are relics)
+     remove       engine "card_select" right after shop remove_card, or after an event option whose text_key has REMOVE
+     event        other engine "event_choice", and "card_select" that follows an event option (multi-level event)
+  +  map          engine "map_select" (next map node); candidates carry the node type and route features computed
+  +               from the full act map (route_features; the map screen shows every node type, its links and the boss)
+  +  rest         engine "rest_site" (rest-site options) and the "card_select" right after a rest-site option
+  +               (Smith: which card to upgrade), source rest_site / rest_card_select
+   Not recordable as choices: combat reward relics / potions / gold and treasure relics are taken by the engine
+  -automatically (no decision is offered); rest sites, map, combat are not recorded.
+  +automatically (no decision is offered); combat is not recorded.
+   
+   Only player-visible fields go into a record: visible_view() is a whitelist; find_hidden() lists keys of the raw
+   state that are known hidden (the engine's "privileged" block with STS2_PRIVILEGED=1) so the report can show them.
+  @@ -16,10 +20,15 @@
+  +import json
+   import random
+   
+   KINDS = ("card_reward", "shop", "relic", "remove", "event")
+  -FAMILY = {"card_reward": "reward", "shop": "shop", "relic": "event", "event": "event"}
+  +NEW_KINDS = ("map", "rest")
+  +ALL_KINDS = KINDS + NEW_KINDS
+  +FAMILY = {"card_reward": "reward", "shop": "shop", "relic": "event", "event": "event", "map": "map", "rest": "rest"}
+  +# map node types counted by route_features (engine MapPointType names), in this order
+  +ROUTE_TYPES = ("Monster", "Elite", "RestSite", "Shop", "Unknown", "Treasure")
+   HIDDEN_KEYS = frozenset({"privileged", "rng", "rng_state", "seed", "draw_order"})
+   # Ancient event ids (text_key prefix "<ID>.pages..."); a room_type of "Ancient" also counts (see is_ancient)
+   ANCIENT_IDS = frozenset(
+  @@ -83,8 +92,9 @@
+  -def candidates(state, acts):
+  -    """One entry per legal action (same order as the policy's action list)."""
+  +def candidates(state, acts, full_map=None):
+  +    """One entry per legal action (same order as the policy's action list). full_map: the engine's get_map
+  +    answer at a map_select (adds route features per map node), else None."""
+       d = state.get("decision")
+       cards = {c.get("index"): c for c in state.get("cards") or []}
+       relics = {r.get("index"): r for r in state.get("relics") or []}
+  @@ -131,6 +141,15 @@
+  +        elif name == "select_map_node":
+  +            node = next((x for x in state.get("choices") or []
+  +                         if x.get("col") == args.get("col") and x.get("row") == args.get("row")), {})
+  +            c.update(opt="map_node", type=node.get("type"), col=args.get("col"), row=args.get("row"))
+  +            if full_map is not None:
+  +                c["route"] = route_features(full_map, args.get("col"), args.get("row"))
+  +        elif name == "choose_option" and d == "rest_site":
+  +            o = opts.get(args.get("option_index")) or {}
+  +            c.update(opt="rest_option", option_id=o.get("option_id"), name=o.get("name"))
+           elif name == "choose_option" and d == "event_choice":
+               o = opts.get(args.get("option_index")) or {}
+               c.update(opt="option", text_key=o.get("text_key"), title=o.get("title"))
+  @@ -155,6 +174,85 @@
+  +def rest_options(state):
+  +    """Every option shown at a rest site (also disabled ones, which the game shows greyed out)."""
+  +    return [_pick(o, ("index", "option_id", "name", "is_enabled")) for o in state.get("options") or []]
+  +
+  +
+  +def map_nodes(full_map):
+  +    """{(col, row): (type, [(col, row) children])} of an engine get_map answer (rows + boss)."""
+  +    nodes = {}
+  +    for row in (full_map or {}).get("rows") or []:
+  +        for n in row:
+  +            nodes[(n.get("col"), n.get("row"))] = (
+  +                n.get("type"), [(ch.get("col"), ch.get("row")) for ch in n.get("children") or []])
+  +    b = (full_map or {}).get("boss") or {}
+  +    if b.get("col") is not None and (b.get("col"), b.get("row")) not in nodes:
+  +        nodes[(b.get("col"), b.get("row"))] = (b.get("type") or "Boss", [])
+  +    return nodes
+  +
+  +
+  +def map_compact(full_map):
+  +    """Compact player-visible act map: nodes [[col, row, type, [[ccol, crow], ...]], ...] (rows in order, boss
+  +    last), current [col, row] or None. Only node types / links / the current node: what the map screen shows."""
+  +    nodes = [[k[0], k[1], t, [list(c) for c in ch]] for k, (t, ch) in map_nodes(full_map).items()]
+  +    cur = (full_map or {}).get("current_coord")
+  +    return {"nodes": nodes, "current": [cur.get("col"), cur.get("row")] if cur else None}
+  +
+  +
+  +def route_features(full_map, col, row):
+  +    """Route summary from map node (col, row) to the end of the act map, over every path (node itself included):
+  +    rows = nodes on the longest path, paths = number of distinct paths (capped 10**6), and per ROUTE_TYPES type
+  +    min / max = fewest / most nodes of that type on one path, first = fewest steps to the first node of that type
+  +    (0 = this node, None = unreachable), reach = distinct reachable nodes of that type. None when the node is not
+  +    on the map."""
+  +    nodes = map_nodes(full_map)
+  +    if (col, row) not in nodes:
+  +        return None
+  +    T = len(ROUTE_TYPES)
+  +    memo, reach_memo = {}, {}
+  +
+  +    def go(k):
+  +        if k in memo:
+  +            return memo[k]
+  +        t, ch = nodes.get(k, (None, []))
+  +        ch = [c for c in ch if c in nodes]
+  +        own = [1 if t == x else 0 for x in ROUTE_TYPES]
+  +        if not ch:
+  +            r = {"rows": 1, "paths": 1, "min": own, "max": own,
+  +                 "first": [0 if o else None for o in own]}
+  +        else:
+  +            sub = [go(c) for c in ch]
+  +            first = []
+  +            for i in range(T):
+  +                if own[i]:
+  +                    first.append(0)
+  +                else:
+  +                    f = [s["first"][i] for s in sub if s["first"][i] is not None]
+  +                    first.append(min(f) + 1 if f else None)
+  +            r = {"rows": 1 + max(s["rows"] for s in sub),
+  +                 "paths": min(sum(s["paths"] for s in sub), 10 ** 6),
+  +                 "min": [own[i] + min(s["min"][i] for s in sub) for i in range(T)],
+  +                 "max": [own[i] + max(s["max"][i] for s in sub) for i in range(T)],
+  +                 "first": first}
+  +        memo[k] = r
+  +        return r
+  +
+  +    def reach(k):
+  +        if k not in reach_memo:
+  +            s = {k}
+  +            for c in nodes.get(k, (None, []))[1]:
+  +                if c in nodes:
+  +                    s |= reach(c)
+  +            reach_memo[k] = frozenset(s)
+  +        return reach_memo[k]
+  +
+  +    r = dict(go((col, row)))
+  +    rs = reach((col, row))
+  +    r["reach"] = [sum(1 for k in rs if nodes[k][0] == x) for x in ROUTE_TYPES]
+  +    return r
+  +
+  +
+   def is_ancient(state):
+       ctx = state.get("context") or {}
+       if str(ctx.get("room_type") or "").lower() == "ancient":
+  @@ -168,7 +266,7 @@
+  -    """(kind, source) for a decision state, or (None, None) when it is not one of the five kinds.
+  +    """(kind, source) for a decision state, or (None, None) when it is not one of the seven kinds.
+       prev: {"dec", "action", "text_key", "kind"} of the last accepted step (None at run start)."""
+       d = state.get("decision")
+       prev = prev or {}
+  @@ -180,7 +278,13 @@
+  +    if d == "map_select":
+  +        return "map", "map"
+  +    if d == "rest_site":
+  +        return "rest", "rest_site"
+       if d == "card_select":
+  +        if prev.get("dec") == "rest_site":
+  +            return "rest", "rest_card_select"
+           if prev.get("action") == "remove_card":
+               return "remove", "shop"
+           if prev.get("dec") in ("event_choice", "card_select") and prev.get("kind") in (
+  @@ -219,8 +323,9 @@
+  -        self.counts = {k: 0 for k in KINDS}
+  -        self.forced = {k: 0 for k in KINDS}
+  +        self.map_key, self.map_id = None, -1
+  +        self.counts = {k: 0 for k in ALL_KINDS}
+  +        self.forced = {k: 0 for k in ALL_KINDS}
+   
+       def on_state(self, state):
+           """Every state reached (start state and after every accepted step)."""
+  @@ -233,7 +338,7 @@
+  -        self, state, kind, source, acts, probs, chosen, policy_pick, explore, step
+  +        self, state, kind, source, acts, probs, chosen, policy_pick, explore, step, full_map=None
+       ):
+           ctx = state.get("context") or {}
+           key = (ctx.get("act"), ctx.get("floor"), family(kind, source))
+  @@ -254,7 +359,7 @@
+  -                "candidates": candidates(state, acts),
+  +                "candidates": candidates(state, acts, full_map),
+                   "probs": [round(float(p), 5) for p in probs],
+                   "chosen": int(chosen),
+                   "policy_pick": int(policy_pick),
+  @@ -264,6 +369,16 @@
+  +        if state.get("decision") == "rest_site":
+  +            rec["options_all"] = rest_options(state)
+  +        if full_map is not None:  # the act map is stored once per run until it changes; records point to it
+  +            mc = map_compact(full_map)
+  +            rec["map_pos"] = mc["current"]
+  +            h = json.dumps(mc["nodes"], separators=(",", ":"))
+  +            if h != self.map_key:
+  +                self.map_key, self.map_id = h, self.map_id + 1
+  +                rec["map"] = mc["nodes"]
+  +            rec["map_id"] = self.map_id
+           if state.get("gold_earned") is not None:
+               rec["gold_earned"] = state.get("gold_earned")  # shown on the reward screen
+           if state.get("decision") == "card_select":
+  +125 -10
+
+sts2ai/gen_decisions.py
+  @@ -10,14 +10,34 @@
+  -Non-combat moves come from the policy; at the five recorded decision kinds the move is replaced with probability
+  +Non-combat moves come from the policy; at the recorded decision kinds the move is replaced with probability
+   --explore_eps by a uniform pick among the legal options. Removal is explored harder: at a shop where remove_card is
+   legal it is picked with probability --explore_eps_remove, and at a removal card_select (shop or event) the card is a
+   uniform pick with that probability; event choices use --explore_eps_event. Event records list every shown option
+   (options_all, with text_key). The solver uses hidden information inside the engine; the records only carry
+   the whitelisted visible view (decision_log.visible_view).
+   
+  -Drafting (--draft): policy (default) as above. scorer_value / scorer_imit: at the five recorded kinds, a step that is
+  +Map and rest site (kinds map / rest, decision_log.NEW_KINDS):
+  +  map   every map_select with more than one next node is recorded; the act map is read with the engine's
+  +        read-only get_map (TeacherEnv.get_map; --combat solver only, otherwise no route features) and every
+  +        candidate carries its node type and route features (decision_log.route_features); the compact act map is
+  +        stored in the first record of a run that sees it (map, map_id). Exploration: uniform over the next nodes
+  +        with probability --explore_eps_map.
+  +  rest  every rest_site with more than one enabled option, and the card_select right after a rest option
+  +        (Smith: the card to upgrade), are recorded. Exploration is two-level: at the rest site, with probability
+  +        --explore_eps_rest a uniform pick among the options; when that exploration step picked an option that
+  +        opens a card selection, the card is a uniform pick among the select_cards candidates (eps 1, explore_src
+  +        rest_chain); otherwise the card selection explores on its own with probability --explore_eps_rest
+  +        (uniform over the select_cards candidates; skip is never an exploration pick).
+  +  Both kinds' records carry sample = {eps, support (candidate indices of the uniform pick), follow (who picks
+  +  otherwise: policy_sample / policy_greedy / scorer)} and mu_chosen, the probability of the chosen candidate under
+  +  the generator's behaviour at that step: eps * [chosen in support] / |support| + (1 - eps) * f(chosen), f = policy
+  +  probability (policy_sample), argmax indicator (policy_greedy / scorer); null when unknown (scorer on an
+  +  exploration step). A Smith upgrade's joint probability is the product of the two steps' mu_chosen.
+  +Run records carry noncombat_inv: per "<engine decision>|<room_type>|<kind or ->" [steps, steps with more than one
+  +legal action] for every non-combat_play state answered, and map_read {ok, fail}.
+  +
+  +Drafting (--draft): policy (default) as above. scorer_value / scorer_imit: at the recorded kinds, a step that is
+   not an exploration step takes the candidate with the highest score of the human-data scorer (sts2ai.scorer.infer,
+   files in --scorer_dir: best.pt vocab.json prices.json engine_table.json [changed_cards.json]); scorer_value uses the
+   value score (win probability after the option), scorer_imit the imitation score (value score for events, which have
+  @@ -27,7 +47,9 @@
+  -except on a scorer error or the shop cap). --draft_kinds limits the scorer to the listed kinds (the others stay with the policy); --skip_chars skips the
+  +except on a scorer error or the shop cap). A kind the scorer does not support (scorer attribute kinds, default the
+  +five of decision_log.KINDS; i.e. map / rest with the current scorers) falls back to the policy with reason
+  +unsupported_kind. --draft_kinds limits the scorer to the listed kinds (the others stay with the policy); --skip_chars skips the
+   run indices of the listed characters (same seeds / index layout as a run without it).
+   
+   Runs: index i in [--start, --start + --n); seed "<seed_prefix>_<i:07d>"; character = chars[i % len(chars)];
+  @@ -60,6 +82,7 @@
+  +from sts2ai.actions import legal_actions
+   from sts2ai.fight_log import COMBAT_ROOMS, FightTracker
+   
+   _W = {}  # per-worker globals (actor, args)
+  @@ -219,14 +242,15 @@
+  -        def setup(self, net, greedy, eps, eps_remove, eps_event, solver):
+  +        def setup(self, net, greedy, eps, eps_remove, eps_event, solver, eps_map=0.3, eps_rest=0.5):
+               self.net, self.greedy_pol, self.eps, self.eps_remove = (
+                   net,
+                   greedy,
+                   eps,
+                   eps_remove,
+               )
+  -            self.eps_event = eps_event
+  +            self.eps_event, self.eps_map, self.eps_rest = eps_event, eps_map, eps_rest
+  +            self.cur_map, self.rest_chain, self.map_read = None, False, {"ok": 0, "fail": 0}
+               self.solver = solver  # None or {"budget_ms": int}
+               self.prev, self.pending, self.log, self.rr, self.fl = (
+                   None,
+  @@ -243,7 +267,8 @@
+  -                   "candidates": DL.candidates(st, acts), "ptk": (self.prev or {}).get("text_key")}
+  +                   "candidates": DL.candidates(st, acts, self.cur_map if kind == "map" else None),
+  +                   "ptk": (self.prev or {}).get("text_key")}
+               try:
+                   res = self.scorer.score(rec)
+               except Exception as e:  # scorer bug / unexpected record: policy decides, reason is counted
+  @@ -259,6 +284,33 @@
+  +        def _read_map(self):
+  +            """The act map from the engine's read-only get_map, or None (env without it / engine error)."""
+  +            if not hasattr(self.env, "get_map"):
+  +                return None
+  +            m = self.env.get_map()
+  +            if m.get("type") != "map":
+  +                self.map_read["fail"] += 1
+  +                return None
+  +            self.map_read["ok"] += 1
+  +            return m
+  +
+  +        def _explore_new(self, kind, src, acts, n):
+  +            """Exploration at map / rest: (index or None, eps, support)."""
+  +            if kind == "map":
+  +                eps, sup = self.eps_map, list(range(n))
+  +            else:
+  +                sel = [j for j in range(n) if acts[j]["action"] == "select_cards"]
+  +                sup = sel if src == "rest_card_select" and sel else list(range(n))
+  +                eps = 1.0 if src == "rest_card_select" and self.rest_chain else self.eps_rest
+  +            if eps >= 1.0 and sup:  # chained step: always a uniform pick
+  +                return sup[self.rr.randrange(len(sup))], 1.0, sup
+  +            if len(sup) < 2:  # nothing to explore: the step follows the policy (eps 0)
+  +                return None, 0.0, sup
+  +            if self.rr.random() < eps:
+  +                return sup[self.rr.randrange(len(sup))], eps, sup
+  +            return None, eps, sup
+  +
+           def _solver_pick(self, st, acts):
+               """Index of the solver's move in acts (appending a select_cards pick the action list lacks), or None."""
+               fl = self.fl
+  @@ -328,7 +380,16 @@
+  -                if kind == "shop" and rm and self.rr.random() < self.eps_remove:
+  +                fmap, samp = None, None
+  +                if kind == "map":
+  +                    fmap = self.cur_map = self._read_map()
+  +                if kind in DL.NEW_KINDS:
+  +                    e, eps_u, sup = self._explore_new(kind, src, acts, n)
+  +                    if e is not None:
+  +                        a, expl = e, True
+  +                        esrc = "rest_chain" if kind == "rest" and eps_u >= 1.0 else kind
+  +                    samp = {"eps": eps_u, "support": sup}
+  +                elif kind == "shop" and rm and self.rr.random() < self.eps_remove:
+                       a, expl, esrc = rm[0], True, "remove"
+                   elif kind == "remove":
+                       e = DL.explore_pick(self.rr, n, self.eps_remove)
+  @@ -343,11 +404,14 @@
+  -                if self.scorer is not None and not expl and (self.draft_kinds is None or kind in self.draft_kinds):
+  +                drafted = self.scorer is not None and (self.draft_kinds is None or kind in self.draft_kinds)
+  +                if drafted and not expl:
+                       sk = (ctx.get("act"), ctx.get("floor"))
+                       if kind == "shop" and sk != self.shop_key:
+                           self.shop_key, self.shop_n = sk, 0
+  -                    if kind == "shop" and self.shop_n >= SHOP_CAP:
+  +                    if kind not in getattr(self.scorer, "kinds", DL.KINDS):
+  +                        why = "unsupported_kind"
+  +                    elif kind == "shop" and self.shop_n >= SHOP_CAP:
+                           why = "shop_cap"
+                       else:
+                           j, scs, why = self._scorer_pick(st, kind, src, acts[:n])
+  @@ -364,7 +428,24 @@
+  -                self.pending = (st, kind, src, acts[:n], p, a, pol, expl, esrc)
+  +                if samp is not None:
+  +                    eps_u, sup = samp["eps"], samp["support"]
+  +                    if dby == "scorer":
+  +                        follow, f = "scorer", 1.0
+  +                    elif drafted and why is None and kind in getattr(self.scorer, "kinds", DL.KINDS):
+  +                        follow, f = "scorer", None  # exploration step of a scorer-driven kind: scorer pick unknown
+  +                    elif self.greedy_pol:
+  +                        follow, f = "policy_greedy", 1.0 if a == pol else 0.0
+  +                    else:
+  +                        follow, f = "policy_sample", float(p[a])
+  +                    samp["follow"] = follow
+  +                    self.extra["sample"] = samp
+  +                    u = (1.0 / len(sup)) if a in sup and sup else 0.0
+  +                    self.extra["mu_chosen"] = None if f is None else round(eps_u * u + (1.0 - eps_u) * f, 6)
+  +                    if kind == "rest" and src == "rest_card_select":
+  +                        self.extra["parent_option"] = (self.prev or {}).get("option_id")
+  +                        self.extra["parent_explore"] = bool(self.rest_chain)
+  +                self.pending = (st, kind, src, acts[:n], p, a, pol, expl, esrc, fmap)
+               return a, 0.0, float(v[0])
+   
+           def play(self, seed, char, asc, run_id):
+  @@ -378,6 +459,7 @@
+  +            self.cur_map, self.rest_chain, self.map_read, self.inv = None, False, {"ok": 0, "fail": 0}, {}
+               pid0 = self.env.proc.pid if self.env.proc is not None else None
+               c0 = engine_cpu(self.env)
+               meter = {}
+  @@ -405,10 +487,18 @@
+  +                    d0 = st.get("decision")
+  +                    if d0 != "combat_play":
+  +                        ik = "%s|%s|%s" % (d0, (st.get("context") or {}).get("room_type"), kind or "-")
+  +                        iv = self.inv.setdefault(ik, [0, 0])
+  +                        iv[0] += 1
+  +                        iv[1] += int(len(legal_actions(st, random.Random(0))) > 1)
+  +                    chain = False
+                       if self.pending is not None:
+  -                        ps, pk, psrc, pacts, pp, pa, ppol, pexpl, pesrc = self.pending
+  +                        ps, pk, psrc, pacts, pp, pa, ppol, pexpl, pesrc, pmap = self.pending
+  +                        chain = pk == "rest" and psrc == "rest_site" and pexpl
+                           drec = self.log.decision(
+  -                            ps, pk, psrc, pacts, pp, pa, ppol, pexpl, n0
+  +                            ps, pk, psrc, pacts, pp, pa, ppol, pexpl, n0, full_map=pmap
+                           )
+                           if pesrc:
+                               drec["explore_src"] = pesrc
+  @@ -417,23 +507,19 @@
+  +                    self.rest_chain = chain  # an explored rest option: its card selection is a uniform pick
+                       lc = self.env.last_cmd or {}
+  -                    tk = None
+  +                    tk = oid = None
+                       if lc.get("action") == "choose_option":
+                           oi = (lc.get("args") or {}).get("option_index")
+  -                        tk = next(
+  -                            (
+  -                                o.get("text_key")
+  -                                for o in st.get("options") or []
+  -                                if o.get("index") == oi
+  -                            ),
+  -                            None,
+  -                        )
+  +                        o = next((o for o in st.get("options") or [] if o.get("index") == oi), {})
+  +                        tk, oid = o.get("text_key"), o.get("option_id")
+                       self.prev = {
+                           "dec": st.get("decision"),
+                           "action": lc.get("action"),
+                           "text_key": tk,
+                           "kind": kind,
+  +                        "option_id": oid,
+                       }
+                       if not done:
+                           self.log.on_state(self.state)
+  @@ -485,7 +571,8 @@
+  -    actor.setup(net, bool(a.greedy), a.explore_eps, a.explore_eps_remove, a.explore_eps_event, solver)
+  +    actor.setup(net, bool(a.greedy), a.explore_eps, a.explore_eps_remove, a.explore_eps_event, solver,
+  +                a.explore_eps_map, a.explore_eps_rest)
+       if a.draft == "scorer_sim":
+           from sts2ai.scorer.sim_infer import ScorerSim
+   
+  @@ -583,6 +670,8 @@
+  +        noncombat_inv=getattr(actor, "inv", {}),
+  +        map_read=actor.map_read,
+           final=final_view(last),
+           floors_reached=len(log.path),
+           versions=versions(a, actor.env),
+  @@ -593,6 +682,8 @@
+  +            "explore_eps_map": a.explore_eps_map,
+  +            "explore_eps_rest": a.explore_eps_rest,
+               "char_weights": a.char_weights,
+               "asc_mix": a.asc_mix,
+               "greedy": a.greedy,
+  @@ -736,6 +827,9 @@
+  +    ap.add_argument("--explore_eps_map", type=float, default=0.3, help="exploration at map node choices")
+  +    ap.add_argument("--explore_eps_rest", type=float, default=0.5, help="exploration at rest sites (and at "
+  +                    "their card selection when the rest option was not an exploration pick)")
+       ap.add_argument("--char_weights", default="", help="e.g. Ironclad:1,Silent:1,Fool:2 (per-run draw; "
+                       "overrides the --chars rotation)")
+       ap.add_argument("--solver_log", type=int, default=0, help="1: keep CombatSolver's own diagnostic log "
+  @@ -776,11 +870,12 @@
+  -                    help="who picks at the five recorded kinds on non-exploration steps")
+  +                    help="who picks at the recorded kinds on non-exploration steps")
+       ap.add_argument("--scorer_dir", default="", help="best.pt vocab.json prices.json engine_table.json "
+                       "[changed_cards.json] (with --draft scorer_*)")
+  -    ap.add_argument("--draft_kinds", default="", help="comma list of kinds (card_reward,shop,relic,remove,event) "
+  -                    "the scorer picks at; the other kinds stay with the policy (default: all five)")
+  +    ap.add_argument("--draft_kinds", default="", help="comma list of kinds (card_reward,shop,relic,remove,event,"
+  +                    "map,rest) the scorer picks at; the other kinds stay with the policy (default: all; a kind the "
+  +                    "scorer does not support falls back to the policy, counted as unsupported_kind)")
+       ap.add_argument("--skip_chars", default="", help="comma list of characters whose run indices are skipped")
+       ap.add_argument("--out_dir", required=True)
+       a = ap.parse_args()
+  @@ -789,6 +884,9 @@
+  +    bad = [k for k in a.draft_kinds.split(",") if k and k not in DL.ALL_KINDS]
+  +    if bad:
+  +        raise SystemExit("--draft_kinds: unknown kind(s) %s (known: %s)" % (",".join(bad), ",".join(DL.ALL_KINDS)))
+       if a.asc_mix:
+           parse_asc_mix(a.asc_mix)
+       if a.char_weights:
+  +123 -25
+
+sts2ai/scorer/convert_sim.py
+  @@ -131,6 +131,9 @@
+  +            if rec["kind"] not in ("card_reward", "shop", "relic", "remove", "event"):  # map / rest: newer kinds
+  +                st["skip|kind " + rec["kind"]] += 1
+  +                continue
+               if rec["source"] in ("bundle", "event_card_select"):
+                   st["skip|" + rec["source"]] += 1
+                   continue
+  +3 -0
+
+sts2ai/scorer/sim_extract.py
+  @@ -4,6 +4,8 @@
+  +Only the five kinds of decision_log.KINDS are extracted; records of the newer kinds (map / rest) are skipped and
+  +counted (skipped_new_kinds), so rows from a newer generator are the same as before for the five kinds.
+   
+   Row (one decision record): r run_id, m machine, set data set, ch char, a asc, act, fl floor, pl path length,
+   k kind, src source, ed engine_decision, hp mhp g ps, boss, deck [[id, upg, type, cost]], rel [names],
+  @@ -21,6 +23,8 @@
+  +KINDS = ("card_reward", "shop", "relic", "remove", "event")  # = decision_log.KINDS (stdlib only here)
+  +
+   
+   def complete_lines(path):
+       with open(path) as f:
+  @@ -128,7 +132,7 @@
+  -    n_rows = n_drop = 0
+  +    n_rows = n_drop = n_new = 0
+       names = {}
+       with gzip.open(a.dest + "_rows.jsonl.gz", "wt") as out:
+           for p in sorted(glob.glob(os.path.join(a.out_dir, "w*_decisions_*.jsonl"))):
+  @@ -137,6 +141,9 @@
+  +                if rec.get("kind") not in KINDS:
+  +                    n_new += 1
+  +                    continue
+                   rid = rec["run_id"]
+                   if rid not in runs:
+                       n_drop += 1
+  @@ -177,7 +184,8 @@
+  -            {"set": a.set, "runs": len(runs), "rows": n_rows, "dropped_lines": n_drop}
+  +            {"set": a.set, "runs": len(runs), "rows": n_rows, "dropped_lines": n_drop,
+  +             "skipped_new_kinds": n_new}
+           )
+       )
+   
+  +10 -2
+
+sts2ai/teacher_env.py
+  @@ -1,8 +1,10 @@
+  -Adds exactly one command on top of Sts2Env's whitelist: `teacher_action`, which asks the
+  -in-process CombatSolver for the next combat action without executing anything.
+  +Adds two commands on top of Sts2Env's whitelist: `teacher_action`, which asks the
+  +in-process CombatSolver for the next combat action without executing anything, and `get_map` (get_map()),
+  +a read-only query of the current act map (node types, links, visited / current node, boss: what the in-game
+  +map screen shows; RunSimulator.GetFullMap only reads the run state). Neither can rewind, fork or alter a run.
+   env.py (and its whitelist) is left untouched.
+   """
+   
+  @@ -61,7 +63,7 @@
+  -        if cmd.get("cmd") == "teacher_action":
+  +        if cmd.get("cmd") in ("teacher_action", "get_map"):
+               self.proc.stdin.write(json.dumps(cmd) + "\n")
+               self.proc.stdin.flush()
+               return self._read()
+
+... (more changes truncated)
+  +5 -3
+[full diff: rtk git diff --no-compact]

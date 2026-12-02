@@ -1,0 +1,5 @@
+arm,vs,pairs,win_arm_pct,win_base_pct,win_arm_only,win_base_only,win_sign_p,b2_arm_pct,b2_base_pct,b2_arm_only,b2_base_only,b2_sign_p,b3a_arm_pct,b3a_base_pct,b3a_arm_only,b3a_base_only,b3a_sign_p,b1_arm_pct,b1_base_pct,b1_arm_only,b1_base_only,b1_sign_p
+bc,beh,108,4.63,11.11,2,9,0.0654,59.26,70.37,10,22,0.0501,19.44,29.63,6,17,0.0347,89.81,92.59,4,7,0.5488
+awr_boss,beh,105,9.52,10.48,7,8,1.0,73.33,72.38,17,16,1.0,24.76,30.48,8,14,0.2863,90.48,92.38,5,7,0.7744
+iql_boss,beh,107,3.74,11.21,0,8,0.0078,60.75,70.09,11,21,0.1102,18.69,29.91,7,19,0.029,90.65,92.52,5,7,0.7744
+scorer_v3,beh,107,3.74,11.21,4,12,0.0768,56.07,70.09,14,29,0.0315,16.82,28.97,8,21,0.0241,89.72,92.52,7,10,0.6291

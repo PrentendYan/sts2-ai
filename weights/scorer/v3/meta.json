@@ -1,0 +1,28 @@
+{
+ "version": "v2 (v1b structure, seven kinds, solver tier input, map route features)",
+ "score": "mean(P(b1), P(b2), P(b3a), P(win))",
+ "n_params": 176389,
+ "n_scal": 49,
+ "kinds": [
+  "card_reward",
+  "shop",
+  "relic",
+  "remove",
+  "event",
+  "map",
+  "rest"
+ ],
+ "infer_default_tier": "VeryHigh / 30000 ms",
+ "train_rows": 3958403,
+ "runs": 118990,
+ "epochs": 5,
+ "best_inner_val_loss": 0.9722935914822617,
+ "inner_val_gate_sets": {
+  "b1": 0.9138,
+  "b2": 0.8923,
+  "b3a": 0.854,
+  "win": 0.877,
+  "floors_mae": 6.069,
+  "rows": 315693
+ }
+}

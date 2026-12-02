@@ -1,0 +1,16 @@
+old runs 300 abn 0 | new runs 300 abn 0 | pairs 300 | char mismatch 0
+metric | old% | new% | diff | new_only | old_only | p
+B1 | 90.7 | 91.3 | +0.7 | 14 | 12 | 0.8450
+B2 | 74.7 | 75.3 | +0.7 | 35 | 33 | 0.9036
+B3a | 41.3 | 35.7 | -5.7 | 45 | 62 | 0.1215
+WIN | 14.3 | 12.3 | -2.0 | 16 | 22 | 0.4177
+hero | n | old B2 B3a WIN | new B2 B3a WIN
+Ironclad | 50 | 88 64 30 | 84 52 16
+Defect | 50 | 82 46 10 | 94 44 14
+Fool | 50 | 80 48 24 | 72 40 20
+Regent | 50 | 74 36 6 | 68 24 4
+Necrobinder | 50 | 64 36 10 | 70 32 14
+Silent | 50 | 60 18 6 | 64 22 6
+old {'fallback': 0, 'hyb': 16380, 'scorer': 2526} end_kind {'death_combat': 256, 'victory': 43, 'death_noncombat': 1} solver_errors 105 ancient_blocked {'2': 224, '0': 28, '1': 48} distinct settings 1
+new {'fallback': 0, 'hyb': 16746, 'scorer': 2221} end_kind {'death_combat': 262, 'victory': 37, 'death_noncombat': 1} solver_errors 111 ancient_blocked {'2': 226, '1': 48, '0': 26} distinct settings 1
+settings diff {'ckpt': ('/pool_work/gen_solver/ckpt.pt', '/pool_work/gen_solver/ckpt_eq_it30350.pt')}

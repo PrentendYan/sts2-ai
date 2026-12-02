@@ -1,0 +1,17 @@
+10:24:25 loaded ds rows 3164281 states 17445526 train 2541705 val 307223 (10 s)
+10:28:35 IQL ep 0 val q-bce 0.5989 v-expectile 0.00031
+10:32:40 IQL ep 1 val q-bce 0.5242 v-expectile 0.00044
+10:36:47 IQL ep 2 val q-bce 0.5002 v-expectile 0.00055
+10:40:49 IQL ep 3 val q-bce 0.4832 v-expectile 0.00064
+10:44:50 IQL ep 4 val q-bce 0.4771 v-expectile 0.00068
+10:48:52 IQL ep 5 val q-bce 0.4746 v-expectile 0.00070
+10:49:25 adv {'mean': -0.009997816756367683, 'std': 0.03865131735801697, 'q01': -0.1300189197063446, 'q99': 0.09185796976089478} w {'mean': 2.7666783332824707, 'max': 20.0, 'clipped_share': 0.07620081795487675, 'ess_share': 0.19682034850120544}
+10:54:19 policy ep 0 train 0.6373 val weighted nll 0.5058
+10:59:13 policy ep 1 train 0.4981 val weighted nll 0.4912
+11:04:06 policy ep 2 train 0.4843 val weighted nll 0.4832
+11:08:59 policy ep 3 train 0.4761 val weighted nll 0.4792
+11:13:53 policy ep 4 train 0.4690 val weighted nll 0.4717
+11:18:46 policy ep 5 train 0.4637 val weighted nll 0.4690
+11:23:40 policy ep 6 train 0.4608 val weighted nll 0.4672
+11:28:32 policy ep 7 train 0.4564 val weighted nll 0.4665
+11:28:32 done /course_rl/runs/iql_boss_b100 64.3 min

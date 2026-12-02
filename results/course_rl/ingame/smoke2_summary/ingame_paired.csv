@@ -1,0 +1,2 @@
+arm,vs,pairs,win_arm_pct,win_base_pct,win_arm_only,win_base_only,win_sign_p,b2_arm_pct,b2_base_pct,b2_arm_only,b2_base_only,b2_sign_p,b3a_arm_pct,b3a_base_pct,b3a_arm_only,b3a_base_only,b3a_sign_p,b1_arm_pct,b1_base_pct,b1_arm_only,b1_base_only,b1_sign_p
+bc,beh,6,0.0,0.0,0,0,1.0,33.33,83.33,0,3,0.25,16.67,16.67,0,0,1.0,66.67,100.0,0,2,0.5

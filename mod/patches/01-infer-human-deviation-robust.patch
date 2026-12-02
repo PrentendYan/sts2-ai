@@ -1,0 +1,24 @@
+--- a/server/infer.py
++++ b/server/infer.py
+@@ -1659,11 +1659,16 @@
+                     and (state.cycle is None or prev_action not in state.cycle.active_bans)
+                 )
+                 if valid_prev:
+-                    if state.history is not None:
+-                        state.history.record(pf, ps, prev_action)
+-                    if state.cycle is not None:
+-                        state.cycle.record(pf, prev_action)
+-                else:
++                    try:
++                        if state.history is not None:
++                            state.history.record(pf, ps, prev_action)
++                        if state.cycle is not None:
++                            state.cycle.record(pf, prev_action)
++                    except Exception:
++                        # Human action the trackers cannot replay: degrade to a tracker reset instead of
++                        # raising before pending_frame is cleared (next prev_action would hit the stale frame).
++                        valid_prev = False
++                if not valid_prev:
+                     if state.history is not None:
+                         state.history.clear()
+                     if state.cycle is not None:

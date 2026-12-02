@@ -1,0 +1,59 @@
+{
+ "info": {
+  "checkpoint": "../checkpoints/SILENT-S35v3-v133333-ema.pt",
+  "version": 133333,
+  "mode": "greedy",
+  "weights": "ema",
+  "habit": "baseline",
+  "commit_select": true,
+  "commit_select_trained": true,
+  "removal_rule": "configs/removal-ratings.json",
+  "removal_rule_trained": true,
+  "rules_mode": "free",
+  "rules_mode_trained": "free",
+  "mask_reward_relic_before_card": false,
+  "mask_reward_relic_before_card_trained": false,
+  "mask_dominated_potion_discard": true,
+  "mask_dominated_potion_discard_trained": true,
+  "reset_flags": 795,
+  "log_offers": true,
+  "act3_door_telemetry": true
+ },
+ "panel": "ours-SILENT-a10-dread500",
+ "result": "/oss_eval/spirenet/results/dread500_SILENT/ours-SILENT-a10-dread500/v133333-baseline.json",
+ "summary": {
+  "SILENT|A10": {
+   "n": 500,
+   "wins": 149,
+   "win_rate": 0.298,
+   "lo": 0.2595732118488734,
+   "hi": 0.33950702170252256,
+   "lower_one_sided": 0.2655153326508084,
+   "failures": {},
+   "mean_floor": 36.656
+  },
+  "all": {
+   "n": 500,
+   "wins": 149,
+   "win_rate": 0.298,
+   "lo": 0.2595732118488734,
+   "hi": 0.33950702170252256,
+   "lower_one_sided": 0.2655153326508084,
+   "failures": {},
+   "mean_floor": 36.656
+  }
+ },
+ "partial": false,
+ "games": 500,
+ "gamelogs_kept": 0,
+ "seconds": 312.14870195207186,
+ "decisions": 355762,
+ "games_at_cap": 0,
+ "rules": {
+  "removal_prompts": 1382,
+  "removal_rule": 1216,
+  "removal_other": 166,
+  "removal_cancel": 0,
+  "removal_fewer": 0
+ }
+}

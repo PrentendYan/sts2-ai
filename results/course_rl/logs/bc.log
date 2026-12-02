@@ -1,0 +1,10 @@
+08:34:45 loaded ds rows 3164281 states 17445526 train 2541705 val 307223 (10 s)
+08:39:39 policy ep 0 train 1.0744 val weighted nll 1.0235
+08:44:21 policy ep 1 train 1.0206 val weighted nll 1.0137
+08:49:03 policy ep 2 train 1.0137 val weighted nll 1.0098
+08:53:42 policy ep 3 train 1.0096 val weighted nll 1.0078
+08:58:21 policy ep 4 train 1.0067 val weighted nll 1.0068
+09:03:00 policy ep 5 train 1.0058 val weighted nll 1.0051
+09:07:38 policy ep 6 train 1.0048 val weighted nll 1.0044
+09:12:17 policy ep 7 train 1.0027 val weighted nll 1.0042
+09:12:17 done /course_rl/runs/bc 37.7 min

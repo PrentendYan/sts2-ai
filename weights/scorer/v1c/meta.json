@@ -1,0 +1,14 @@
+{
+ "version": "v1c",
+ "score": "mean(P(b1), P(b2), P(b3a), P(win))",
+ "n_params": 189893,
+ "n_cross": 30,
+ "w_act": {
+  "1": 1.0,
+  "2": 2.290158942779359,
+  "3": 5.0
+ },
+ "train_rows": 569907,
+ "runs": 25752,
+ "epochs": 4
+}

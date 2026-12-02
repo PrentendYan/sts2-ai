@@ -1,0 +1,59 @@
+{
+ "info": {
+  "checkpoint": "../checkpoints/IRONCLAD-S49-v41954-ema.pt",
+  "version": 41954,
+  "mode": "greedy",
+  "weights": "ema",
+  "habit": "baseline",
+  "commit_select": true,
+  "commit_select_trained": true,
+  "removal_rule": "configs/removal-ratings.json",
+  "removal_rule_trained": true,
+  "rules_mode": "free",
+  "rules_mode_trained": "free",
+  "mask_reward_relic_before_card": true,
+  "mask_reward_relic_before_card_trained": true,
+  "mask_dominated_potion_discard": false,
+  "mask_dominated_potion_discard_trained": false,
+  "reset_flags": 15131,
+  "log_offers": true,
+  "act3_door_telemetry": true
+ },
+ "panel": "ours-IRONCLAD-a10-smoke32",
+ "result": "/oss_eval/spirenet/results/smoke_ironclad/ours-IRONCLAD-a10-smoke32/v41954-baseline.json",
+ "summary": {
+  "IRONCLAD|A10": {
+   "n": 32,
+   "wins": 28,
+   "win_rate": 0.875,
+   "lo": 0.7193169450324386,
+   "hi": 0.9502986561605371,
+   "lower_one_sided": 0.7489096007608894,
+   "failures": {},
+   "mean_floor": 47.84375
+  },
+  "all": {
+   "n": 32,
+   "wins": 28,
+   "win_rate": 0.875,
+   "lo": 0.7193169450324386,
+   "hi": 0.9502986561605371,
+   "lower_one_sided": 0.7489096007608894,
+   "failures": {},
+   "mean_floor": 47.84375
+  }
+ },
+ "partial": false,
+ "games": 32,
+ "gamelogs_kept": 0,
+ "seconds": 47.641075077001005,
+ "decisions": 24004,
+ "games_at_cap": 0,
+ "rules": {
+  "removal_prompts": 96,
+  "removal_rule": 93,
+  "removal_other": 3,
+  "removal_cancel": 0,
+  "removal_fewer": 0
+ }
+}

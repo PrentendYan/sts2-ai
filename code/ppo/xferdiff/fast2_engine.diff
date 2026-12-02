@@ -1,0 +1,84 @@
+diff -ruN -x bin -x obj -x logs sts2-cli-fast/src/Sts2Headless/Program.cs sts2-cli-fast2/src/Sts2Headless/Program.cs
+--- sts2-cli-fast/src/Sts2Headless/Program.cs	2026-11-15 07:05:41.348801330 +0800
++++ sts2-cli-fast2/src/Sts2Headless/Program.cs	2026-11-15 07:42:54.267520398 +0800
+@@ -108,6 +108,19 @@
+         }
+     }
+ 
++    static void StripDescriptions(object? o)
++    {
++        if (o is Dictionary<string, object?> d)
++        {
++            d.Remove("description");
++            foreach (var v in d.Values) StripDescriptions(v);
++        }
++        else if (o is System.Collections.IEnumerable e && o is not string)
++        {
++            foreach (var v in e) StripDescriptions(v);
++        }
++    }
++
+     static Dictionary<string, object?>? HandleCommand(RunSimulator sim, JsonElement cmd)
+     {
+         var cmdType = cmd.GetProperty("cmd").GetString() ?? "";
+@@ -232,6 +245,7 @@
+ 
+     static void WriteLine(Dictionary<string, object?> data)
+     {
++        if (RunSimulator.CompactState) StripDescriptions(data);
+         Console.Out.WriteLine(JsonSerializer.Serialize(data, JsonOpts));
+         Console.Out.Flush();
+     }
+diff -ruN -x bin -x obj -x logs sts2-cli-fast/src/Sts2Headless/RunSimulator.cs sts2-cli-fast2/src/Sts2Headless/RunSimulator.cs
+--- sts2-cli-fast/src/Sts2Headless/RunSimulator.cs	2026-11-15 07:13:38.169811950 +0800
++++ sts2-cli-fast2/src/Sts2Headless/RunSimulator.cs	2026-11-15 07:45:02.318191748 +0800
+@@ -1258,7 +1258,7 @@
+                 if (_cardSelector.HasPending || _cardSelector.HasPendingReward) break;
+                 if (_pendingBundles != null) break;
+                 if (task.IsCompleted) break;
+-                Thread.Sleep(10);
++                ((IAsyncResult)task).AsyncWaitHandle.WaitOne(10);
+             }
+             if (_cardSelector.HasPending || _cardSelector.HasPendingReward || _pendingBundles != null)
+             {
+@@ -1323,7 +1323,7 @@
+                 _syncCtx.Pump();
+                 if (_cardSelector.HasPending) break;
+                 if (task.IsCompleted) break;
+-                Thread.Sleep(10);
++                ((IAsyncResult)task).AsyncWaitHandle.WaitOne(10);
+             }
+             if (_cardSelector.HasPending)
+             {
+@@ -1536,7 +1536,7 @@
+                     _syncCtx.Pump();
+                     if (_cardSelector.HasPending) break;
+                     if (task.IsCompleted) break;
+-                    Thread.Sleep(10);
++                    ((IAsyncResult)task).AsyncWaitHandle.WaitOne(10);
+                 }
+                 if (_cardSelector.HasPending)
+                 {
+@@ -2830,7 +2830,7 @@
+                 return;
+             if (Environment.TickCount64 >= deadline)
+                 throw new TimeoutException("Event option did not finish or reach a selection within 3 seconds");
+-            Thread.Sleep(1);
++            ((IAsyncResult)task).AsyncWaitHandle.WaitOne(1);
+         }
+ 
+         _pendingEventOptionTask = null;
+@@ -2923,9 +2923,13 @@
+         }
+     }
+ 
++    /// <summary>STS2_COMPACT_STATE=1: omit after_upgrade and description fields (default output unchanged).</summary>
++    internal static readonly bool CompactState = Environment.GetEnvironmentVariable("STS2_COMPACT_STATE") == "1";
++
+     /// <summary>Compute what a card would look like after upgrading (stats + cost + description).</summary>
+     private Dictionary<string, object?>? GetUpgradedInfo(CardModel card)
+     {
++        if (CompactState) return null;
+         if (!card.IsUpgradable) return null;
+         try
+         {

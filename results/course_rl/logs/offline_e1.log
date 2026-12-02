@@ -1,0 +1,15 @@
+scored bc
+scored awr_boss
+scored iql_boss
+scored iql_boss_b100
+scored awr_boss_inv1
+scored awr_boss_inv3
+scored awr_boss_inv30
+scored awr_boss_inv100
+scored awr_boss_inv300
+scored iql_boss_b1
+scored iql_boss_b3
+scored iql_boss_b30
+scored iql_boss_b300
+scored cql_boss
+{"test_rows": 315353, "test_runs": 9648, "gate_rows": 117259, "gate_runs": 9642, "v2_gate_rows": 36742}

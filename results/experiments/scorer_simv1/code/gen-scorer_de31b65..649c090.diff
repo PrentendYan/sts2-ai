@@ -1,0 +1,520 @@
+sts2ai/gen_decisions.py        |  25 +-
+ sts2ai/scorer/sim_extract.py   | 186 +++++++++
+ sts2ai/scorer/sim_feat.py      | 332 ++++++++++++++++
+ sts2ai/scorer/sim_infer.py     | 138 +++++++
+ sts2ai/scorer/sim_model.py     |  48 +++
+ sts2ai/scorer/sim_train.py     | 872 +++++++++++++++++++++++++++++++++++++++++
+ sts2ai/scorer/test_sim_feat.py |  92 +++++
+ 7 files changed, 1684 insertions(+), 9 deletions(-)
+
+--- Changes ---
+
+sts2ai/gen_decisions.py
+  @@ -25,7 +25,9 @@
+  +scorer_sim uses the simulation-data scorer (sts2ai.scorer.sim_infer, --scorer_dir with best.pt vocab.json names.json;
+  +score = mean predicted milestone probability of the after-state; it scores every candidate, so it never falls back
+  +except on a scorer error or the shop cap). --draft_kinds limits the scorer to the listed kinds (the others stay with the policy); --skip_chars skips the
+   run indices of the listed characters (same seeds / index layout as a run without it).
+   
+   Runs: index i in [--start, --start + --n); seed "<seed_prefix>_<i:07d>"; character = chars[i % len(chars)];
+  @@ -241,7 +243,7 @@
+  -                   "candidates": DL.candidates(st, acts)}
+  +                   "candidates": DL.candidates(st, acts), "ptk": (self.prev or {}).get("text_key")}
+               try:
+                   res = self.scorer.score(rec)
+               except Exception as e:  # scorer bug / unexpected record: policy decides, reason is counted
+  @@ -484,7 +486,13 @@
+  -    if a.draft != "policy":
+  +    if a.draft == "scorer_sim":
+  +        from sts2ai.scorer.sim_infer import ScorerSim
+  +
+  +        actor.draft = a.draft
+  +        actor.draft_kinds = set(a.draft_kinds.split(",")) if a.draft_kinds else None
+  +        actor.scorer = ScorerSim(a.scorer_dir)
+  +    elif a.draft != "policy":
+           from sts2ai.scorer.infer import Scorer
+   
+           d = a.scorer_dir
+  @@ -767,7 +775,7 @@
+  -    ap.add_argument("--draft", choices=("policy", "scorer_value", "scorer_imit"), default="policy",
+  +    ap.add_argument("--draft", choices=("policy", "scorer_value", "scorer_imit", "scorer_sim"), default="policy",
+                       help="who picks at the five recorded kinds on non-exploration steps")
+       ap.add_argument("--scorer_dir", default="", help="best.pt vocab.json prices.json engine_table.json "
+                       "[changed_cards.json] (with --draft scorer_*)")
+  @@ -776,11 +784,10 @@
+  -    if a.draft != "policy" and not all(
+  -        os.path.exists(os.path.join(a.scorer_dir, f)) for f in ("best.pt", "vocab.json", "prices.json",
+  -                                                                "engine_table.json")):
+  -        raise SystemExit("--draft %s needs --scorer_dir with best.pt vocab.json prices.json engine_table.json"
+  -                         % a.draft)
+  +    need = ("best.pt", "vocab.json", "names.json") if a.draft == "scorer_sim" else \
+  +        ("best.pt", "vocab.json", "prices.json", "engine_table.json")
+  +    if a.draft != "policy" and not all(os.path.exists(os.path.join(a.scorer_dir, f)) for f in need):
+  +        raise SystemExit("--draft %s needs --scorer_dir with %s" % (a.draft, " ".join(need)))
+       check_seed_prefix(a.seed_prefix, a.allow_acc_seeds)
+       if a.asc_mix:
+           parse_asc_mix(a.asc_mix)
+  +16 -8
+
+sts2ai/scorer/sim_extract.py
+  @@ -0,0 +1,186 @@
+  +# -*- coding: utf-8 -*-
+  +"""Generator output (sts2ai/gen_decisions.py out_dir) -> compact decision rows + run outcomes (stdlib only).
+  +
+  +Only complete normal runs are read: a run counts when its run record is in a w*_runs_<part>.jsonl (not abnormal)
+  +at snapshot time; decision lines whose run has no run record (interrupted / still being written) are dropped.
+  +Lines without a trailing newline (being written) are skipped. Nothing in out_dir is modified.
+  +
+  +Row (one decision record): r run_id, m machine, set data set, ch char, a asc, act, fl floor, pl path length,
+  +k kind, src source, ed engine_decision, hp mhp g ps, boss, deck [[id, upg, type, cost]], rel [names],
+  +pot [names], c candidates (compact), ci chosen, pr probs, ex explore, es explore_src, ev event_name,
+  +ptk text_key of the option chosen just before (event card_select context), nx (shop remove_card: removed card).
+  +Run: r, m, set, ch, a, b1 b2 b3a win, fr floors reached (floors_reached, else floors_of), idx, ea ef.
+  +
+  +python -m sts2ai.scorer.sim_extract --out_dir /pool_work/gen_solver/out/r0 --set r0 --machine mA \
+  +    --dest data/mA_r0
+  +"""
+  +
+  +import argparse
+  +import glob
+  +import gzip
+  +import json
+  +import os
+  +
+  +
+  +def complete_lines(path):
+  +    with open(path) as f:
+  +        for line in f:
+  +            if line.endswith("\n"):
+  +                yield line
+  +
+  +
+  +def floors_of(r):
+  +    """Floors reached when the run record has no floors_reached (generator before 88daed5): (end_act - 1) * 17
+  +    + end_floor (approximation: an act counted as 17 floors)."""
+  +    ea, ef = r.get("end_act"), r.get("end_floor")
+  +    if ea is None or ef is None:
+  +        return None
+  +    return (int(ea) - 1) * 17 + int(ef)
+  +
+  +
+  +def card_c(c):
+  +    return [
+  +        c.get("id") or ("NAME:" + str(c.get("name"))),
+  +        int(bool(c.get("upgraded"))),
+  +        c.get("type"),
+  +        c.get("cost", c.get("card_cost")),
+  +    ]
+  +
+  +
+  +def cand_c(c):
+  +    a = c["action"]
+  +    o = {"a": a}
+  +    if a in ("select_card_reward", "buy_card"):
+  +        o["card"] = card_c(c)
+  +    elif a in ("buy_relic", "buy_potion"):
+  +        o["n"] = c.get("name")
+  +    elif a == "choose_option":
+  +        o["tk"], o["ti"] = c.get("text_key"), c.get("title")
+  +    elif a in ("select_cards", "select_bundle"):
+  +        o["cards"] = [card_c(x) for x in c.get("cards") or []]
+  +    if c.get("price") is not None:
+  +        o["p"] = c["price"]
+  +    return o
+  +
+  +
+  +def row_of(rec, machine, dset, ptk):
+  +    v = rec["visible"]
+  +    return {
+  +        "r": rec.get("run_id"),
+  +        "m": machine,
+  +        "set": dset,
+  +        "ch": rec["char"],
+  +        "a": rec["asc"],
+  +        "act": rec.get("act") or v.get("act"),
+  +        "fl": rec.get("floor") or v.get("floor"),
+  +        "pl": len(rec.get("path") or []),
+  +        "k": rec["kind"],
+  +        "src": rec.get("source"),
+  +        "ed": rec.get("engine_decision"),
+  +        "hp": v.get("hp"),
+  +        "mhp": v.get("max_hp"),
+  +        "g": v.get("gold"),
+  +        "ps": v.get("potion_slots"),
+  +        "boss": (v.get("boss") or {}).get("id"),
+  +        "deck": [card_c(c) for c in v.get("deck") or []],
+  +        "rel": [r.get("name") for r in v.get("relics") or []],
+  +        "pot": list(v.get("potions") or []),
+  +        "c": [cand_c(c) for c in rec["candidates"]],
+  +        "ci": rec.get("chosen", -1),
+  +        "pr": rec.get("probs"),
+  +        "ex": bool(rec.get("explore")),
+  +        "es": rec.get("explore_src"),
+  +        "ev": rec.get("event_name"),
+  +        "ptk": ptk,
+  +        "db": rec.get("draft_by"),
+  +    }
+  +
+  +
+  +def main():
+  +    ap = argparse.ArgumentParser()
+  ... (truncated)
+  +186 -0
+
+sts2ai/scorer/sim_feat.py
+  @@ -0,0 +1,332 @@
+  +# -*- coding: utf-8 -*-
+  +"""After-state features for the simulation-data scorer (sim_extract rows -> model inputs). numpy only.
+  +
+  +An after-state = visible state + the candidate's effect, as a set of elements plus scalars:
+  +  element (tok, typ, flag): typ 1 card / 2 relic / 3 potion / 4 option-or-marker;
+  +  flag = 2 * f + upgraded, f 0 = in the state, 1 = added by the candidate, 2 = removed by the candidate,
+  +  3 = card named by the candidate without a known effect (event card_select).
+  +Effects: card reward / shop card -> card added; shop relic / potion -> added, price paid; skip / leave -> marker;
+  +shop remove_card -> one after-state per deck card (that card removed, price paid; training uses the card actually
+  +removed next); remove card_select -> card(s) removed; bundle -> cards added; ancient option -> the relic whose name
+  +equals the option title (else the option's text_key as marker); event option -> its text_key as marker;
+  +event card_select -> marker of the option chosen before + the selected cards (flag 3).
+  +Scalars describe the after-state deck (counts by type, size, upgrades), hp, gold after price, act / floor, asc.
+  +"""
+  +
+  +import collections
+  +import math
+  +
+  +import numpy as np
+  +
+  +CHARS = ("Ironclad", "Silent", "Defect", "Regent", "Necrobinder", "Fool")
+  +KINDS = ("card_reward", "shop", "relic", "remove", "event")
+  +SPECIAL = (
+  +    "<pad>",
+  +    "<unk_card>",
+  +    "<unk_relic>",
+  +    "<unk_potion>",
+  +    "<unk_option>",
+  +    "<unk_boss>",
+  +)
+  +UNK = {1: 1, 2: 2, 3: 3, 4: 4, 5: 5}
+  +L_MAX = 96
+  +N_SCAL = 21
+  +TARGETS = ("b1", "b2", "b3a", "win", "fr")
+  +
+  +
+  +def char_idx(ch):
+  +    s = str(ch).lower()
+  +    for i, c in enumerate(CHARS):
+  +        if c.lower() == s:
+  +            return i
+  +    return 0
+  +
+  +
+  +class Vocab:
+  +    def __init__(self, itos=None):
+  +        self.itos = list(itos) if itos else list(SPECIAL)
+  +        self.stoi = {t: i for i, t in enumerate(self.itos)}
+  +
+  +    @classmethod
+  +    def build(cls, counter, min_count):
+  +        return cls(
+  +            list(SPECIAL) + sorted(t for t, n in counter.items() if n >= min_count)
+  +        )
+  +
+  +    def get(self, tok, typ):
+  +        i = self.stoi.get(tok)
+  +        return UNK[typ] if i is None else i
+  +
+  +    def has(self, tok):
+  +        return tok in self.stoi
+  +
+  +
+  +def card_id(c, names):
+  +    """[id-or-NAME:x, upg, type, cost] -> engine card id (shop cards carry only a name)."""
+  +    cid = c[0]
+  +    if cid and cid.startswith("NAME:"):
+  +        nm = cid[5:]
+  +        cid = names.get(nm) or (("CARD." + nm[:-6]) if nm.endswith(".title") else nm)
+  +    return cid
+  +
+  +
+  +def item_key(row, cand, names):
+  +    """Identity of a candidate for pick-rate statistics (control b)."""
+  +    a = cand["a"]
+  +    if a in ("select_card_reward", "buy_card"):
+  +        c = cand["card"]
+  +        return a + "|" + str(card_id(c, names)) + ("+" if c[1] else "")
+  +    if a in ("buy_relic", "buy_potion"):
+  +        return a + "|" + str(cand.get("n"))
+  +    if a == "choose_option":
+  +        return "opt|" + str(cand.get("tk"))
+  +    if a in ("select_cards", "select_bundle"):
+  +        return (
+  +            a
+  +            + "|"
+  +            + ",".join(
+  +                sorted(
+  +                    str(card_id(c, names)) + ("+" if c[1] else "")
+  +                    for c in cand.get("cards") or []
+  +                )
+  +            )
+  +        )
+  +    return a
+  +
+  +
+  +def tokens_of_row(row, names):
+  +    """Token strings (for the vocabulary) in a row: state + all candidates."""
+  +    out = ["C:" + str(card_id(c, names)) for c in row["deck"]]
+  +    out += ["R:" + str(r) for r in row["rel"]]
+  ... (truncated)
+  +332 -0
+
+sts2ai/scorer/sim_infer.py
+  @@ -0,0 +1,138 @@
+  +# -*- coding: utf-8 -*-
+  +"""Inference for the simulation-data scorer v1 (sim_train output dir: best.pt vocab.json names.json).
+  +
+  +score(visible, candidates, ...) -> one score per candidate (in candidate order). Inputs are decision_log
+  +formats: visible = decision_log.visible_view(state), candidates = decision_log.candidates(state, acts).
+  +Score = mean of the predicted probabilities of beating the act-1 boss / act-2 boss / first act-3 boss / winning,
+  +for the after-state of the candidate (shop remove_card: the best single-card removal). Every candidate gets a
+  +score (unknown ids map to per-type unknown tokens and are listed in unknown_tokens).
+  +
+  +ScorerSim(dir).score(rec) takes a record with char asc kind source visible path candidates [ptk] and returns the
+  +dict gen_decisions expects: {"candidates": [{"k", "score", "b1", "b2", "b3a", "win", "floors"}], ...}.
+  +
+  +python -m sts2ai.scorer.sim_infer --model_dir out/model --records decisions.jsonl --n 20
+  +"""
+  +
+  +import argparse
+  +import json
+  +import os
+  +
+  +import numpy as np
+  +import torch
+  +
+  +from sts2ai.scorer.sim_extract import row_of
+  +from sts2ai.scorer.sim_feat import Featurizer, Vocab, pack, tokens_of_row
+  +from sts2ai.scorer.sim_model import SimValue, score_from_out
+  +
+  +
+  +class ScorerSim:
+  +    def __init__(self, model_dir, device="cpu"):
+  +        ck = torch.load(
+  +            os.path.join(model_dir, "best.pt"), map_location=device, weights_only=False
+  +        )
+  +        self.m = SimValue(**ck["cfg"]).to(device)
+  +        self.m.load_state_dict(ck["net"])
+  +        self.m.train(False)
+  +        self.dev = device
+  +        self.voc = Vocab(json.load(open(os.path.join(model_dir, "vocab.json"))))
+  +        self.names = json.load(open(os.path.join(model_dir, "names.json")))
+  +        self.fz = Featurizer(self.voc, self.names)
+  +
+  +    @torch.no_grad()
+  +    def score_row(self, row):
+  +        states, owner = [], []
+  +        for ci in range(len(row["c"])):
+  +            for st in self.fz.after(row, ci):
+  +                states.append(st)
+  +                owner.append(ci)
+  +        if not states:
+  +            return []
+  +        E, S, C = pack(states, [self.fz.cats(row)] * len(states))
+  +        o = self.m(
+  +            torch.from_numpy(E.astype(np.int64)).to(self.dev),
+  +            torch.from_numpy(S).to(self.dev),
+  +            torch.from_numpy(C.astype(np.int64)).to(self.dev),
+  +        )
+  +        pr = torch.sigmoid(o[:, :4]).cpu().numpy()
+  +        fl = (o[:, 4] * 50.0).cpu().numpy()
+  +        sc = score_from_out(o).cpu().numpy()
+  +        best = {}
+  +        for i, ci in enumerate(owner):
+  +            if ci not in best or sc[i] > sc[best[ci]]:
+  +                best[ci] = i
+  +        out = []
+  +        for ci in range(len(row["c"])):
+  +            i = best[ci]
+  +            out.append(
+  +                {
+  +                    "score": round(float(sc[i]), 5),
+  +                    "b1": round(float(pr[i, 0]), 4),
+  +                    "b2": round(float(pr[i, 1]), 4),
+  +                    "b3a": round(float(pr[i, 2]), 4),
+  +                    "win": round(float(pr[i, 3]), 4),
+  +                    "floors": round(float(fl[i]), 2),
+  +                }
+  +            )
+  +        return out
+  +
+  +    def unknown_tokens(self, row):
+  +        return sorted(
+  +            {
+  +                t
+  +                for t in tokens_of_row(row, self.names)
+  +                if not self.voc.has(t) and not t.startswith("O:#")
+  +            }
+  +        )
+  +
+  +    def score(self, rec):
+  +        row = row_of(rec, "", "live", rec.get("ptk"))
+  +        res = self.score_row(row)
+  +        cands = [
+  +            dict(k=c["k"], action=c["action"], **r)
+  +            for c, r in zip(rec["candidates"], res)
+  +        ]
+  +        return {"candidates": cands, "unknown_tokens": self.unknown_tokens(row)[:8]}
+  +
+  +
+  +def score(scorer, visible, candidates, char, asc, kind, source="", path=None, ptk=None):
+  +    """Scores (list of floats, candidate order) for one decision; scorer = ScorerSim(model_dir)."""
+  +    rec = {
+  +        "char": char,
+  ... (truncated)
+  +138 -0
+
+sts2ai/scorer/sim_model.py
+  @@ -0,0 +1,48 @@
+  +# -*- coding: utf-8 -*-
+  +"""After-state value model: set encoder over (deck cards, relics, potions, candidate effect elements) + a context
+  +token (scalars, character, decision kind, act boss). Two self-attention layers let every deck card and the
+  +candidate's elements attend to each other (deck composition x candidate interaction). Heads: logits of
+  +beat act-1 boss / act-2 boss / first act-3 boss / win, and floors reached / 50."""
+  +
+  +import torch
+  +import torch.nn as nn
+  +
+  +from sts2ai.scorer.sim_feat import CHARS, KINDS, N_SCAL
+  +
+  +
+  +class SimValue(nn.Module):
+  +    def __init__(self, n_vocab, d=64, layers=2, heads=4, ff=128, dropout=0.1):
+  +        super().__init__()
+  +        self.cfg = dict(
+  +            n_vocab=n_vocab, d=d, layers=layers, heads=heads, ff=ff, dropout=dropout
+  +        )
+  +        self.tok = nn.Embedding(n_vocab, d, padding_idx=0)
+  +        self.typ = nn.Embedding(5, d)
+  +        self.flag = nn.Embedding(8, d)
+  +        self.char = nn.Embedding(len(CHARS), d)
+  +        self.kind = nn.Embedding(len(KINDS), d)
+  +        self.scal = nn.Sequential(nn.Linear(N_SCAL, d), nn.GELU(), nn.Linear(d, d))
+  +        layer = nn.TransformerEncoderLayer(
+  +            d, heads, ff, dropout, batch_first=True, norm_first=True
+  +        )
+  +        self.enc = nn.TransformerEncoder(layer, layers, enable_nested_tensor=False)
+  +        self.head = nn.Sequential(
+  +            nn.LayerNorm(2 * d), nn.Linear(2 * d, 128), nn.GELU(), nn.Linear(128, 5)
+  +        )
+  +
+  +    def forward(self, E, S, C):
+  +        """E (B, L, 3) long [tok, typ, flag], S (B, N_SCAL) float, C (B, 3) long [char, kind, boss tok]."""
+  +        pad = E[:, :, 0] == 0
+  +        x = self.tok(E[:, :, 0]) + self.typ(E[:, :, 1]) + self.flag(E[:, :, 2])
+  +        ctx = self.scal(S) + self.char(C[:, 0]) + self.kind(C[:, 1]) + self.tok(C[:, 2])
+  +        x = torch.cat([ctx.unsqueeze(1), x], 1)
+  +        mask = torch.cat([torch.zeros_like(pad[:, :1]), pad], 1)
+  +        h = self.enc(x, src_key_padding_mask=mask)
+  +        keep = (~mask).unsqueeze(-1).float()
+  +        mean = (h * keep).sum(1) / keep.sum(1).clamp(min=1.0)
+  +        return self.head(torch.cat([h[:, 0], mean], 1))
+  +
+  +
+  +def score_from_out(out):
+  +    """Scorer value = mean of the four milestone probabilities (expected milestones / 4)."""
+  +    return torch.sigmoid(out[:, :4]).mean(1)
+  +48 -0
+
+sts2ai/scorer/sim_train.py
+  @@ -0,0 +1,872 @@
+  +# -*- coding: utf-8 -*-
+  +"""Simulation-data scorer v1: data statistics, 5-fold cross-fitted training, offline gate, controls, deck
+  +sensitivity, learning curve, full model for inference.
+  +
+  +Data: sim_extract outputs in --data (<machine>_<set>_rows.jsonl.gz / _runs.jsonl / _names.json). r0 runs are
+  +split into 5 folds by crc32(run_id) % 5; t3* runs (no exploration) are always training data, never evaluated.
+  +Training rows: every decision row, chosen candidate's after-state -> the run's outcome (b1 b2 b3a win, floors).
+  +Gate rows: r0 rows whose pick was a uniform random exploration (explore and explore_src in eps / event / remove,
+  +except shop rows with explore_src remove = forced removal service). Model top = highest score
+  +(mean of the 4 milestone probabilities) by the fold model that did not see the run.
+  +
+  +python -m sts2ai.scorer.sim_train --data data --out out_v1 [--device cuda]
+  +"""
+  +
+  +import argparse
+  +import collections
+  +import glob
+  +import gzip
+  +import json
+  +import math
+  +import os
+  +import time
+  +import zlib
+  +
+  +import numpy as np
+  +import torch
+  +import torch.nn.functional as F
+  +
+  +from sts2ai.scorer.sim_feat import (
+  +    KINDS,
+  +    Featurizer,
+  +    Vocab,
+  +    card_id,
+  +    item_key,
+  +    pack,
+  +    tokens_of_row,
+  +)
+  +from sts2ai.scorer.sim_model import SimValue, score_from_out
+  +
+  +UNIFORM_SRC = {
+  +    "card_reward": ("eps",),
+  +    "shop": ("eps",),
+  +    "relic": ("eps",),
+  +    "remove": ("remove",),
+  +    "event": ("event",),
+  +}
+  +MS = ("b1", "b2", "b3a", "win")
+  +CHARS6 = ("Ironclad", "Silent", "Defect", "Regent", "Necrobinder", "Fool")
+  +
+  +
+  +def log(*a):
+  +    print(time.strftime("%H:%M:%S"), *a, flush=True)
+  +
+  +
+  +# ---------------------------------------------------------------- data
+  +def load(data_dir):
+  +    runs, rows, names = {}, [], {}
+  +
+  +    # t3arm / t3abl arms replay the same seeds (same run_id in every arm): key = machine|set|run_id except r0
+  +    def key(x):
+  +        return x["r"] if x["set"] == "r0" else "%s|%s|%s" % (x["m"], x["set"], x["r"])
+  +
+  +    for p in sorted(glob.glob(os.path.join(data_dir, "*_runs.jsonl"))):
+  +        for line in open(p):
+  +            r = json.loads(line)
+  +            r["r"] = key(r)
+  +            runs[r["r"]] = r
+  +    for p in sorted(glob.glob(os.path.join(data_dir, "*_names.json"))):
+  +        names.update(json.load(open(p)))
+  +    for p in sorted(glob.glob(os.path.join(data_dir, "*_rows.jsonl.gz"))):
+  +        with gzip.open(p, "rt") as f:
+  +            for line in f:
+  +                r = json.loads(line)
+  +                r["r"] = key(r)
+  +                if r["r"] in runs:
+  +                    rows.append(r)
+  +    return runs, rows, names
+  +
+  +
+  +def fold_of(run_id):
+  +    return zlib.crc32(run_id.encode()) % 5
+  +
+  +
+  +def is_uniform(row):
+  +    return bool(row["ex"]) and row.get("es") in UNIFORM_SRC.get(row["k"], ())
+  +
+  +
+  +# ---------------------------------------------------------------- stats
+  +def stats_md(runs, rows):
+
+... (more changes truncated)
+  +89 -0
+[full diff: rtk git diff --no-compact]

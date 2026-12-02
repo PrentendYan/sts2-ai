@@ -1,0 +1,156 @@
+diff -ruN -x bin -x obj -x logs sts2-cli-fix2/src/Sts2Headless/RunSimulator.cs sts2-cli-fast/src/Sts2Headless/RunSimulator.cs
+--- sts2-cli-fix2/src/Sts2Headless/RunSimulator.cs	2026-11-15 04:02:36.000000000 +0800
++++ sts2-cli-fast/src/Sts2Headless/RunSimulator.cs	2026-11-15 07:13:38.169811950 +0800
+@@ -42,6 +42,8 @@
+     private readonly Queue<(SendOrPostCallback, object?)> _queue = new();
+     private bool _executing;
+ 
++    public int QueuedCount => _queue.Count;
++
+     public override void Post(SendOrPostCallback d, object? state)
+     {
+         if (_executing)
+@@ -219,6 +221,10 @@
+     // Keep their task until the whole continuation finishes, not just the first prompt.
+     private Task? _pendingEventOptionTask;
+     private bool _combatTurnTimedOut;
++    // Background tasks started by rest-site options and shop purchases; the post-selection
++    // waits below wait for these (plus engine quiescence) instead of a fixed sleep.
++    private Task? _restOptionTask;
++    private Task? _shopTask;
+ 
+     // Pending rewards for card selection (populated after combat, before proceeding)
+     private List<Reward>? _pendingRewards;
+@@ -1070,7 +1076,7 @@
+                 if (!CombatManager.Instance.IsInProgress || player.Creature.IsDead)
+                     return DetectDecisionPoint();
+                 // Brief wait for ThreadPool if sync context didn't catch it
+-                Thread.Sleep(100);
++                WaitQuiescent(100);
+                 _syncCtx.Pump();
+                 if (!IsPlayPhase())
+                 {
+@@ -1104,6 +1110,11 @@
+                     break;
+                 if (_turnStarted.IsSet && IsPlayPhase()) break;
+                 if (Environment.TickCount64 >= deadline) break;
++                // The turn loop task faulted (exception in game code, e.g. a monster death hook):
++                // the combat can no longer progress, so waiting out the deadline only delays the
++                // same timeout response. Unknown stalls still wait for the full deadline.
++                if (TurnLoopFaulted() && IsQuiescent())
++                    break;
+                 Thread.Sleep(5);
+             }
+         }
+@@ -1134,7 +1145,7 @@
+             var idx = Convert.ToInt32(args["card_index"]);
+             Log($"Resolving event card reward: index {idx}");
+             _cardSelector.ResolveReward(idx);
+-            Thread.Sleep(50);
++            WaitQuiescent(50);
+             _syncCtx.Pump();
+             WaitForActionExecutor();
+             return DetectDecisionPoint();
+@@ -1175,7 +1186,7 @@
+         {
+             Log("Skipping event card reward");
+             _cardSelector.SkipReward();
+-            Thread.Sleep(50);
++            WaitQuiescent(50);
+             _syncCtx.Pump();
+             WaitForActionExecutor();
+             return DetectDecisionPoint();
+@@ -1240,6 +1251,7 @@
+             // continues once the selector's TCS is fed by select_cards.
+             var inv = RunManager.Instance.MerchantSynchronizer.GetLocalInventory();
+             var task = Task.Run(() => entry.OnTryPurchaseUnsynchronized(inv, false));
++            _shopTask = task;
+             for (int i = 0; i < 100; i++)
+             {
+                 _syncCtx.Pump();
+@@ -1305,6 +1317,7 @@
+         {
+             // Run on background thread so card selection can pause (same pattern as event options)
+             var task = Task.Run(() => removal.OnTryPurchaseUnsynchronized(RunManager.Instance.MerchantSynchronizer.GetLocalInventory(), false));
++            _shopTask = task;
+             for (int i = 0; i < 100; i++)
+             {
+                 _syncCtx.Pump();
+@@ -1371,7 +1384,7 @@
+         // needs time to complete the upgrade after card selection resolves.
+         if (_runState?.CurrentRoom is RestSiteRoom)
+         {
+-            Thread.Sleep(200);
++            WaitQuiescent(200, _restOptionTask);
+             _syncCtx.Pump();
+             WaitForActionExecutor();
+             // Force to map after SMITH completes (same pattern as HEAL)
+@@ -1383,7 +1396,7 @@
+         // Extra wait for shop card removal: the purchase task needs to finish
+         if (_runState?.CurrentRoom is MerchantRoom)
+         {
+-            Thread.Sleep(200);
++            WaitQuiescent(200, _shopTask);
+             _syncCtx.Pump();
+             WaitForActionExecutor();
+             Log("Card selection in shop (card removal), refreshing shop state");
+@@ -1517,6 +1530,7 @@
+             {
+                 // Run on background thread so Smith card selection can pause
+                 var task = Task.Run(() => RunManager.Instance.RestSiteSynchronizer.ChooseLocalOption(optionIndex));
++                _restOptionTask = task;
+                 for (int i = 0; i < 100; i++)
+                 {
+                     _syncCtx.Pump();
+@@ -1545,7 +1559,7 @@
+                 // Give the action time to complete (heal HP, dig for relic, etc.)
+                 WaitForActionExecutor();
+                 _syncCtx.Pump();
+-                Thread.Sleep(200);
++                WaitQuiescent(200, _restOptionTask);
+                 _syncCtx.Pump();
+                 WaitForActionExecutor();
+                 ForceToMap();
+@@ -2825,6 +2839,42 @@
+         _syncCtx.Pump();
+     }
+ 
++    /// <summary>
++    /// Replacement for the fixed sleeps that gave background work time to finish. Returns once
++    /// nothing can still change game state on its own: the given task (if any) has completed,
++    /// the action executor is idle, nothing is queued on the sync context, and the thread pool
++    /// has no queued work items and no busy worker threads. maxMs (the old sleep) stays the
++    /// upper bound, so a case that never becomes quiescent behaves exactly as before.
++    /// </summary>
++    private void WaitQuiescent(int maxMs, Task? task = null)
++    {
++        var deadline = Environment.TickCount64 + maxMs;
++        while (true)
++        {
++            if ((task == null || task.IsCompleted) && IsQuiescent()) return;
++            if (Environment.TickCount64 >= deadline) return;
++            Thread.Sleep(1);
++        }
++    }
++
++    // CombatManager.DebugOnlyCurrentTurnLoopTask is not public in this build; read it by reflection.
++    private static readonly System.Reflection.PropertyInfo? TurnLoopTaskProp =
++        typeof(CombatManager).GetProperty("DebugOnlyCurrentTurnLoopTask",
++            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
++
++    private static bool TurnLoopFaulted() =>
++        TurnLoopTaskProp?.GetValue(CombatManager.Instance) is Task { IsFaulted: true };
++
++    private bool IsQuiescent()
++    {
++        if (_syncCtx.QueuedCount > 0) return false;
++        if (RunManager.Instance.ActionExecutor.IsRunning) return false;
++        if (ThreadPool.PendingWorkItemCount > 0) return false;
++        ThreadPool.GetMaxThreads(out var maxWorkers, out _);
++        ThreadPool.GetAvailableThreads(out var freeWorkers, out _);
++        return maxWorkers - freeWorkers == 0;
++    }
++
+     private void WaitForActionExecutor()
+     {
+         try

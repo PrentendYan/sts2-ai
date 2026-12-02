@@ -1,0 +1,11 @@
+13:34:22 loaded ds rows 3164281 states 17445526 train 2541705 val 307223 (13 s)
+13:34:39 adv {'mean': 0.01779273711144924, 'std': 0.38640114665031433, 'q01': -0.8128514885902405, 'q99': 0.9124269485473633} w {'mean': 7.284304141998291, 'max': 20.0, 'clipped_share': 0.3394276676482912, 'ess_share': 0.3793659508228302}
+13:39:36 policy ep 0 train 1.0578 val weighted nll 0.9940
+13:44:30 policy ep 1 train 0.9929 val weighted nll 0.9875
+13:49:20 policy ep 2 train 0.9889 val weighted nll 0.9850
+13:54:10 policy ep 3 train 0.9832 val weighted nll 0.9803
+13:58:57 policy ep 4 train 0.9775 val weighted nll 0.9789
+14:03:43 policy ep 5 train 0.9761 val weighted nll 0.9771
+14:08:27 policy ep 6 train 0.9754 val weighted nll 0.9760
+14:13:10 policy ep 7 train 0.9723 val weighted nll 0.9756
+14:13:10 done /course_rl/runs/awr_boss_inv30 39.0 min

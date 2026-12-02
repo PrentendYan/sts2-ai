@@ -1,0 +1,59 @@
+{
+ "info": {
+  "checkpoint": "../checkpoints/NECROBINDER-S50-v43692-ema.pt",
+  "version": 43692,
+  "mode": "greedy",
+  "weights": "ema",
+  "habit": "baseline",
+  "commit_select": true,
+  "commit_select_trained": true,
+  "removal_rule": "configs/removal-ratings.json",
+  "removal_rule_trained": true,
+  "rules_mode": "free",
+  "rules_mode_trained": "free",
+  "mask_reward_relic_before_card": true,
+  "mask_reward_relic_before_card_trained": true,
+  "mask_dominated_potion_discard": false,
+  "mask_dominated_potion_discard_trained": false,
+  "reset_flags": 15131,
+  "log_offers": true,
+  "act3_door_telemetry": true
+ },
+ "panel": "ours-NECROBINDER-a10-ours500",
+ "result": "/oss_eval/spirenet/results/ours500_NECROBINDER/ours-NECROBINDER-a10-ours500/v43692-baseline.json",
+ "summary": {
+  "NECROBINDER|A10": {
+   "n": 500,
+   "wins": 415,
+   "win_rate": 0.83,
+   "lo": 0.7945883013688381,
+   "hi": 0.8603796339184854,
+   "lower_one_sided": 0.8006096518433565,
+   "failures": {},
+   "mean_floor": 46.396
+  },
+  "all": {
+   "n": 500,
+   "wins": 415,
+   "win_rate": 0.83,
+   "lo": 0.7945883013688381,
+   "hi": 0.8603796339184854,
+   "lower_one_sided": 0.8006096518433565,
+   "failures": {},
+   "mean_floor": 46.396
+  }
+ },
+ "partial": false,
+ "games": 500,
+ "gamelogs_kept": 0,
+ "seconds": 1307.6922701338772,
+ "decisions": 431589,
+ "games_at_cap": 0,
+ "rules": {
+  "removal_prompts": 1514,
+  "removal_rule": 1461,
+  "removal_other": 53,
+  "removal_cancel": 0,
+  "removal_fewer": 0
+ }
+}

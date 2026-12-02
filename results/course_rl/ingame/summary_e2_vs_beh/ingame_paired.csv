@@ -1,0 +1,5 @@
+arm,vs,pairs,win_arm_pct,win_base_pct,win_arm_only,win_base_only,win_sign_p,b2_arm_pct,b2_base_pct,b2_arm_only,b2_base_only,b2_sign_p,b3a_arm_pct,b3a_base_pct,b3a_arm_only,b3a_base_only,b3a_sign_p,b1_arm_pct,b1_base_pct,b1_arm_only,b1_base_only,b1_sign_p
+iql_b100,beh,300,4.33,8.0,8,19,0.0522,61.67,70.67,39,66,0.0108,21.0,29.33,32,57,0.0105,94.33,93.67,16,14,0.8555
+hybrid_remove,beh,300,8.67,8.0,6,4,0.7539,72.33,70.67,7,2,0.1797,30.33,29.33,11,8,0.6476,93.67,93.67,0,0,1.0
+awr_boss_inv3,beh,300,4.67,8.0,9,19,0.0872,64.0,70.67,39,59,0.0544,21.67,29.33,25,48,0.0095,93.0,93.67,14,16,0.8555
+beh2,beh,300,7.67,8.0,5,6,1.0,72.0,70.67,6,2,0.2891,30.0,29.33,8,6,0.7905,93.67,93.67,0,0,1.0

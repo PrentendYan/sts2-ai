@@ -1,0 +1,94 @@
+sts2ai/gen_decisions.py | 20 +++++++++++++++++---
+ sts2ai/scorer/infer.py  | 11 ++++++-----
+ 2 files changed, 23 insertions(+), 8 deletions(-)
+
+--- Changes ---
+
+sts2ai/gen_decisions.py
+  @@ -25,6 +25,8 @@
+  +--draft_kinds limits the scorer to the listed kinds (the others stay with the policy); --skip_chars skips the
+  +run indices of the listed characters (same seeds / index layout as a run without it).
+   
+   Runs: index i in [--start, --start + --n); seed "<seed_prefix>_<i:07d>"; character = chars[i % len(chars)];
+   or drawn from --char_weights; ascension drawn from --asc_mix (e.g. 10:0.7,5:0.2,0:0.1) with a per-index rng (or fixed --asc). Seeds with prefix
+  @@ -232,7 +234,7 @@
+  -            self.draft, self.scorer = "policy", None
+  +            self.draft, self.scorer, self.draft_kinds = "policy", None, None
+               self.dcount, self.dwhy, self.shop_key, self.shop_n, self.extra = {}, {}, None, 0, None
+   
+           def _scorer_pick(self, st, kind, src, acts):
+  @@ -339,7 +341,7 @@
+  -                if self.scorer is not None and not expl:
+  +                if self.scorer is not None and not expl and (self.draft_kinds is None or kind in self.draft_kinds):
+                       sk = (ctx.get("act"), ctx.get("floor"))
+                       if kind == "shop" and sk != self.shop_key:
+                           self.shop_key, self.shop_n = sk, 0
+  @@ -488,6 +490,7 @@
+  +        actor.draft_kinds = set(a.draft_kinds.split(",")) if a.draft_kinds else None
+           actor.scorer = Scorer(os.path.join(d, "best.pt"), os.path.join(d, "vocab.json"),
+                                 os.path.join(d, "engine_table.json"), changed_path=ch if os.path.exists(ch) else "")
+       _W.update(actor=actor, args=a)
+  @@ -588,6 +591,8 @@
+  +            "draft_kinds": a.draft_kinds,
+  +            "skip_chars": a.skip_chars,
+           },
+       )
+       return rr, log.records
+  @@ -600,7 +605,13 @@
+  -    todo = (i for i in range(first, a.start + a.n, n_workers) if i not in done)  # lazy: --n may be huge
+  +    skip = set(c for c in a.skip_chars.split(",") if c)
+  +    if skip:  # the kept indices are dealt to the workers in turn (balanced; seeds / indices unchanged)
+  +        kept = (i for i in range(a.start, a.start + a.n)
+  +                if task_for(i, a.seed_prefix, chars, mix, a.asc, char_mix)[0] not in skip)
+  +        todo = (i for j, i in enumerate(kept) if j % n_workers == wid % n_workers and i not in done)
+  +    else:
+  +        todo = (i for i in range(first, a.start + a.n, n_workers) if i not in done)  # lazy: --n may be huge
+       w = ShardWriter(a.out_dir, wid, a.roll_runs)
+       t0 = time.monotonic()
+       print(
+  @@ -760,6 +771,9 @@
+  +    ap.add_argument("--draft_kinds", default="", help="comma list of kinds (card_reward,shop,relic,remove,event) "
+  +                    "the scorer picks at; the other kinds stay with the policy (default: all five)")
+  +    ap.add_argument("--skip_chars", default="", help="comma list of characters whose run indices are skipped")
+       ap.add_argument("--out_dir", required=True)
+       a = ap.parse_args()
+       if a.draft != "policy" and not all(
+  +17 -3
+
+sts2ai/scorer/infer.py
+  @@ -151,7 +151,8 @@
+  -        """List of after-states for candidate c (several for shop remove_card), or (None, reason)."""
+  +        """List of after-states for candidate c (several for shop remove_card), or (None, reason).
+  +        A paid option keeps the base gold and carries price: the model subtracts price itself (as in training)."""
+           a, kind = c["action"], rec["kind"]
+           if c.get("opt") in ("skip", "leave"):
+               return [s], None
+  @@ -160,26 +161,26 @@
+  -            return [dict(s, deck=s["deck"] + [t], g=s["g"] - pr, price=pr, pe=pe)], None
+  +            return [dict(s, deck=s["deck"] + [t], price=pr, pe=pe)], None
+           if a == "buy_relic":
+               rid = self.name_id("relics", c.get("name"))
+               t = self.tok(rid) if rid else None
+               if t is None:
+                   return None, "shop relic unseen/unknown: %s" % c.get("name")
+               pr, pe = self.price_info(rec, c)
+  -            return [dict(s, rel=s["rel"] + [t], g=s["g"] - pr, price=pr, pe=pe)], None
+  +            return [dict(s, rel=s["rel"] + [t], price=pr, pe=pe)], None
+           if a == "buy_potion":
+               pid = self.name_id("potions", c.get("name"))
+               t = self.tok(pid) if pid else None
+               if t is None:
+                   return None, "potion unseen/unknown: %s" % c.get("name")
+               pr, pe = self.price_info(rec, c)
+  -            return [dict(s, pot=s["pot"] + [t], g=s["g"] - pr, price=pr, pe=pe)], None
+  +            return [dict(s, pot=s["pot"] + [t], price=pr, pe=pe)], None
+           if a == "remove_card":
+               pr, pe = self.price_info(rec, c)
+               outs = []
+               for i in range(len(s["deck"])):
+  -                outs.append(dict(s, deck=s["deck"][:i] + s["deck"][i + 1:], g=s["g"] - pr, price=pr, pe=pe))
+  +                outs.append(dict(s, deck=s["deck"][:i] + s["deck"][i + 1:], price=pr, pe=pe))
+               return outs, None
+           if a == "select_bundle":
+               ts = []
+  +6 -5

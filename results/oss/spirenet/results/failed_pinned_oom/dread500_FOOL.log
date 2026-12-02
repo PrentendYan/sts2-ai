@@ -1,0 +1,37 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/oss_eval/spirenet/repo/py/spire/habit_eval.py", line 2264, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "/oss_eval/spirenet/repo/py/spire/habit_eval.py", line 2221, in main
+    result, path = evaluate(
+                   ^^^^^^^^^
+  File "/oss_eval/spirenet/repo/py/spire/evalpanel.py", line 420, in evaluate
+    counters = actor.run(round_stopped)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/oss_eval/spirenet/repo/py/spire/actor.py", line 1651, in run
+    self._launch()
+  File "/oss_eval/spirenet/repo/py/spire/actor.py", line 1914, in _launch
+    self._launch_rows(ready, None, _PLAIN)
+  File "/oss_eval/spirenet/repo/py/spire/actor.py", line 2011, in _launch_rows
+    h = launch_enc(enc, lo, hi, n_act[lo:hi], **kw) if launch_enc is not None else \
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/oss_eval/spirenet/repo/py/spire/habit_eval.py", line 992, in launch_encoded
+    return self._base.launch_encoded(enc, lo, hi, n_actions, rng=rng, greedy_rows=greedy_rows, crit=crit)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/oss_eval/spirenet/repo/py/spire/actor.py", line 852, in launch_encoded
+    return self._launch_encoded(enc, lo, hi, rng, greedy_rows, crit)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/oss_eval/spirenet/repo/py/spire/actor.py", line 884, in _launch_encoded
+    stage = free.pop() if free else self._new_stage(shape)
+                                    ^^^^^^^^^^^^^^^^^^^^^^
+  File "/oss_eval/spirenet/repo/py/spire/actor.py", line 908, in _new_stage
+    buf = torch.empty(size, dtype=torch.uint8, pin_memory=True)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+torch.AcceleratorError: CUDA error: out of memory
+Search for `cudaErrorMemoryAllocation' in https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html for more information.
+The CUDA driver logged these messages, which may provide useful details:
+Returning 2 (CUDA_ERROR_OUT_OF_MEMORY) from cuMemHostAlloc
+
+

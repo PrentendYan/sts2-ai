@@ -1,0 +1,18 @@
+kinds ('card_reward', 'shop', 'relic', 'remove', 'event', 'map', 'rest') tier VeryHigh 30000
+('remove', 'shop') n 11 none 0 top 4 unk []
+('rest', 'rest_site') n 2 none 0 top 0 unk []
+('rest', 'rest_card_select') n 12 none 0 top 8 unk []
+('remove', 'shop') n 17 none 0 top 11 unk []
+('rest', 'rest_site') n 2 none 0 top 0 unk []
+('rest', 'rest_site') n 2 none 0 top 0 unk []
+('rest', 'rest_card_select') n 15 none 0 top 7 unk []
+('rest', 'rest_card_select') n 10 none 0 top 6 unk []
+('remove', 'shop') n 31 none 0 top 14 unk []
+('remove', 'event_deck_shrink') n 18 none 0 top 17 unk []
+('remove', 'event_deck_shrink') n 23 none 0 top 0 unk []
+('remove', 'event_deck_shrink') n 19 none 0 top 17 unk []
+smoke rest pick HEAL ['HEAL', 'SMITH'] 58 80
+smoke rest pick HEAL ['HEAL', 'SMITH'] 80 80
+smoke rest pick HEAL ['HEAL', 'SMITH'] 78 80
+smoke rest pick HEAL ['HEAL', 'SMITH'] 67 80
+smoke rest pick HEAL ['HEAL', 'SMITH'] 60 70

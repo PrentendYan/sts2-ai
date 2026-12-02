@@ -1,0 +1,46 @@
+--- /sts2_ai/sts2ai/obs2.py	2026-11-15 12:02:16.929884104 +0800
++++ sts2ai/obs2.py	2026-11-15 12:39:07.919766290 +0800
+@@ -102,6 +102,7 @@
+         f[8] = (_num(st.get("damage")) or _num(st.get("calculateddamage"))) / 20.0
+         f[9] = _num(st.get("block")) / 20.0
+         f[10] = 1.0 if c.get("can_play") else 0.0
++        f[11] = _num(c.get("star_cost")) / 3.0
+         f[21] = _num(st.get("hitcount")) / 5.0
+         if price is not None:
+             f[18] = _num(price) / 200.0
+@@ -284,6 +285,35 @@
+         f = b.add("ppower", "power", pw.get("name") or "?")
+         if f is not None:
+             f[11] = _num(pw.get("amount")) / 10.0
++    # Character resources (engine fields present only for the character / with STS2_V2_STATE=1).
++    for o in state.get("orbs") or []:
++        f = b.add("ppower", "orb", o.get("type") or o.get("name") or "?")
++        if f is not None:
++            f[11] = _num(o.get("passive")) / 10.0
++            f[15] = _num(o.get("evoke")) / 30.0
++            f[20] = _num(o.get("index")) / 10.0
++    if state.get("orb_slots") is not None:
++        f = b.add("ppower", "res", "orb_slots")
++        if f is not None:
++            f[11] = _num(state.get("orb_slots")) / 10.0
++            f[12] = max(_num(state.get("orb_slots")) - len(state.get("orbs") or []), 0.0) / 10.0
++    if state.get("stars") is not None:
++        f = b.add("ppower", "res", "stars")
++        if f is not None:
++            f[11] = _num(state.get("stars")) / 10.0
++    osty = state.get("osty")
++    allies = ([("osty", osty)] if osty else []) + [("pet", p) for p in state.get("pets") or []]
++    for kind, a in allies:
++        alive = a.get("alive", True)
++        f = b.add("ppower", kind, (a.get("name") or kind) if alive else kind + "_dead")
++        if f is not None and alive:
++            f[12] = _num(a.get("hp")) / 100.0
++            f[13] = _num(a.get("hp")) / max(_num(a.get("max_hp")), 1.0)
++            f[14] = _num(a.get("block")) / 30.0
++        for pw in a.get("powers") or []:
++            f = b.add("ppower", kind + "power", pw.get("name") or "?")
++            if f is not None:
++                f[11] = _num(pw.get("amount")) / 10.0
+     for r in player.get("relics") or []:
+         f = b.add("relic", "relic", r.get("name") or "?")
+         if f is not None and r.get("counter") is not None:

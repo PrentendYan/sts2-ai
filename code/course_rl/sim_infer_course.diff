@@ -1,0 +1,54 @@
+pool_work/scorer_sim/code_v2w/sts2ai/scorer/sim_infer.py → course_rl/code/sts2ai/scorer/sim_infer.py
+   +124 added, -112 removed, ~12 modified
+
+-  51     def __init__(self, model_dir, device="cpu", profile=None, budget_ms=None,...
++  51     def __init__(
+-  52         head_used(head, None)
++  52         self, model_dir, device="cpu", profile=None, budget_ms=None, head="mean"
+-  53         self.head = head
++  53     ):
+-  54         ck = torch.load(
++  54         head_used(head, None)
+-  55             os.path.join(model_dir, "best.pt"), map_location=device, weights_...
++  55         self.head = head
+-  56         )
++  56         ck = torch.load(
+-  57         self.m = SimValue(**ck["cfg"]).to(device)
++  57             os.path.join(model_dir, "best.pt"), map_location=device, weights_...
+-  58         self.m.load_state_dict(ck["net"])
++  58         )
+-  59         self.m.train(False)
++  59         self.m = SimValue(**ck["cfg"]).to(device)
+-  60         self.dev = device
++  60         self.m.load_state_dict(ck["net"])
+~  61         self.voc = Vocab(json.load(open(os.path.join(model_dir, "vo... →         self.policy = bool(ck.get("policy"))
+~  62         self.names = json.load(open(os.path.join(model_dir, "names.... →         self.m.train(False)
+-  63         self.v2 = ck["cfg"].get("n_kinds") == len(KINDS7)
++  63         self.dev = device
+-  64         self.kinds = KINDS7 if self.v2 else KINDS
++  64         self.voc = Vocab(json.load(open(os.path.join(model_dir, "vocab.json"))))
+~  65         self.fz = Featurizer(self.voc, self.names, cross=bool(ck["c... →         self.names = json.load(open(os.path.join(model_dir, "names....
+-  66         if self.v2:
++  66         self.v2 = ck["cfg"].get("n_kinds") == len(KINDS7)
+-  67             self.profile, self.budget_ms = profile or "VeryHigh", budget_ms o...
++  67         self.kinds = KINDS7 if self.v2 else KINDS
+-  68         else:
++  68         self.fz = Featurizer(
+-  69             self.profile = profile or os.environ.get("STS2_TEACHER_PROFILE") ...
++  69             self.voc, self.names, cross=bool(ck["cfg"].get("n_cross")), v2=se...
+-  70             self.budget_ms = budget_ms or 3000
++  70         )
+-  71 
++  71         if self.v2:
+-  72     @torch.no_grad()
++  72             self.profile, self.budget_ms = profile or "VeryHigh", budget_ms o...
+-  73     def score_row(self, row):
++  73         else:
+-  74         states, owner = [], []
++  74             self.profile = profile or os.environ.get("STS2_TEACHER_PROFILE") ...
+-  75         for ci in range(len(row["c"])):
++  75             self.budget_ms = budget_ms or 3000
+-  76             for st in self.fz.after(row, ci):
++  76 
+-  77                 states.append(st)
+... +198 more changes

@@ -1,0 +1,237 @@
+# -*- coding: utf-8 -*-
+"""Unit tests of ppo_fast2 --kl_ref pre (needs CUDA; no engines). Synthetic observation rows with valid ranges.
+Run: python -m sts2ai.test_kl_ref [checkpoint.pt]   (without a checkpoint: random Net2 weights, rules=1)"""
+
+import copy
+import sys
+import time
+import types
+
+import torch
+
+from sts2ai import ppo_fast2 as F2
+from sts2ai.model2 import Net2
+from sts2ai.obs import N_ACT, N_BUCKET
+from sts2ai.obs2 import (
+    A_MAX2,
+    F_TOK2,
+    G2,
+    L_MAX2,
+    N_BUCKET2,
+    N_CHAR,
+    N_GLOB2,
+    OBS_KEYS2,
+)
+from sts2ai.obs_rules import F_RA, F_RE, N_RG
+
+
+def make_batch(n, dev, rules, g):
+    lens = torch.randint(8, L_MAX2 + 1, (n,), generator=g)
+    pos = torch.arange(L_MAX2)
+    valid = pos[None, :] < lens[:, None]
+    tg = torch.where(
+        valid,
+        torch.randint(0, G2, (n, L_MAX2), generator=g),
+        torch.full((n, L_MAX2), G2),
+    )
+    d = {
+        "tg": tg,
+        "ti": torch.randint(0, N_BUCKET * N_BUCKET2, (n, L_MAX2), generator=g) * valid,
+        "tf": torch.randn(n, L_MAX2, F_TOK2, generator=g) * valid[..., None],
+        "gl": torch.rand(n, N_GLOB2, generator=g),
+        "at": torch.randint(0, N_ACT, (n, A_MAX2), generator=g),
+        "asub": torch.minimum(
+            torch.randint(0, L_MAX2 + 1, (n, A_MAX2), generator=g), lens[:, None]
+        ),
+        "atar": torch.full((n, A_MAX2), L_MAX2),
+        "am": torch.rand(n, A_MAX2, generator=g) < 0.2,
+        "ch": torch.randint(0, N_CHAR, (n,), generator=g),
+    }
+    d["am"][:, 0] = True
+    if rules:
+        d["ra"] = torch.randn(n, A_MAX2, F_RA, generator=g) * 0.1
+        d["re"] = torch.randn(n, L_MAX2, F_RE, generator=g) * 0.1 * valid[..., None]
+        d["rg"] = torch.randn(n, N_RG, generator=g) * 0.1
+    return {k: v.to(dev) for k, v in d.items()}
+
+
+@torch.no_grad()
+def rollout_logp(net, data, keys, amp, g):
+    """Stored quantities as the inference server makes them (Server2._compute): eval mode, --amp, full-width rows,
+    Gumbel-max sample, log_softmax of the sampled action."""
+    net.train(False)
+    outs_a, outs_lp = [], []
+    for i in range(0, data["tg"].shape[0], 512):
+        x = [data[k][i : i + 512] for k in keys]
+        with F2.amp_ctx(amp):
+            logits = net(*x)[0]
+        logits = logits.float()
+        u = torch.rand(logits.shape, generator=g, device=logits.device)
+        a = torch.argmax(logits - torch.log(-torch.log(u)), 1)
+        outs_a.append(a)
+        outs_lp.append(torch.log_softmax(logits, 1).gather(1, a[:, None]).squeeze(1))
+    return torch.cat(outs_a), torch.cat(outs_lp)
+
+
+def build(dev, ck_path):
+    if ck_path:
+        ck = torch.load(ck_path, map_location=dev, weights_only=False)
+        net = Net2(**ck["cfg"]).to(dev)
+        net.load_state_dict(ck["net"])
+    else:
+        torch.manual_seed(0)
+        net = Net2(d=256, layers=4, heads=8, ff=1024, rules=1).to(dev)
+        for m in (net.re_lin, net.rg_lin, net.ra_lin):
+            torch.nn.init.normal_(m.weight, std=0.02)
+    keys = OBS_KEYS2 + (["ra", "re", "rg"] if net.rules else [])
+    F2.OBS_KEYS = keys  # as setup_extras does with --obs_rules 1
+    return net, keys
+
+
+def args(**kw):
+    a = types.SimpleNamespace(
+        amp="",
+        amp_update="bf16",
+        chunk=512,
+        mb=1024,
+        epochs=3,
+        clip=0.2,
+        vclip=0.0,
+        ent=0.003,
+        ent_noncombat=None,
+        vcoef=0.5,
+        grad_clip=0.5,
+        lr=2e-4,
+        warmup=1,
+        sort_chunks=1,
+        target_kl=0.03,
+        aux_coef=0.0,
+        kl_ref="behav",
+    )
+    a.__dict__.update(kw)
+    return a
+
+
+def test_equivalence(dev, net, keys):
+    """--overlap 0: the reference must equal the stored log-probs (same weights) up to numerics."""
+    g = torch.Generator().manual_seed(1)
+    data = make_batch(4096, dev, net.rules, g)
+    data["act"], data["logp"] = rollout_logp(
+        net, data, keys, "", torch.Generator(device=dev).manual_seed(2)
+    )
+    lens = (data["tg"] < G2).sum(1)
+    net.train(True)
+    for amp_u in ("", "bf16"):
+        ref = F2.kl_ref_logp(net, data, args(amp_update=amp_u), lens)
+        d = (ref - data["logp"]).abs()
+        lr = ref - data["logp"]
+        kl = float(((torch.exp(lr) - 1.0) - lr).mean())
+        print(
+            "ok equivalence amp_update=%-4s rows %d: max|ref-stored| %.2e, mean %.2e, approx_kl(ref, stored) %.2e"
+            % (amp_u or "fp32", d.numel(), float(d.max()), float(d.mean()), kl)
+        )
+        if amp_u == "":  # same precision as the inference server: equal up to fp32 rounding
+            assert float(d.max()) < 1e-3, "reference does not match the stored log-probs"
+        else:  # bf16 update path vs fp32 inference: the same gap the update's own first forward already has
+            assert float(d.mean()) < 0.05 and kl < 5e-3, "bf16 reference too far from the stored log-probs"
+
+
+def test_update(dev, net, keys):
+    """Stale batch (generated by perturbed weights = 'the weights before the previous update'): with --kl_ref behav the
+    first minibatch already exceeds target_kl and the update does nothing; with --kl_ref pre it takes steps, and its
+    approx_kl is far below kl_behav."""
+    g = torch.Generator().manual_seed(3)
+    data = make_batch(4096, dev, net.rules, g)
+    old = copy.deepcopy(net)
+    with torch.no_grad():
+        for p in old.parameters():
+            p.add_(torch.randn_like(p) * 0.02 * (p.std() if p.numel() > 1 else 1.0))
+    data["act"], data["logp"] = rollout_logp(
+        old, data, keys, "", torch.Generator(device=dev).manual_seed(4)
+    )
+    adv = torch.randn(4096, device=dev)
+    ret = torch.randn(4096, device=dev)
+    data["adv"], data["ret"] = adv, ret
+    out = {}
+    for mode in ("behav", "pre"):
+        m = copy.deepcopy(net)
+        m.train(True)
+        params = list(m.parameters())
+        opt = torch.optim.Adam(params, lr=2e-4)
+        st, nb, stopped, _ = F2.ppo_update(
+            m,
+            None,
+            None,
+            opt,
+            params,
+            data,
+            adv,
+            ret,
+            args(kl_ref=mode),
+            0,
+            0.0,
+            None,
+            dev,
+        )
+        out[mode] = (st, nb, stopped)
+        print(
+            "ok update kl_ref=%-5s mb_done %d kl_stop %s approx_kl/mb %.4f kl_behav/mb %s t_klref %s"
+            % (
+                mode,
+                nb,
+                stopped,
+                st["approx_kl"] / max(nb, 1),
+                "%.4f" % (st["kl_behav"] / max(nb, 1)) if "kl_behav" in st else "-",
+                "%.3fs" % st["t_klref"] if "t_klref" in st else "-",
+            )
+        )
+    assert out["behav"][1] == 0 and out["behav"][2], (
+        "stale batch should stop the behav update at once"
+    )
+    assert (
+        out["pre"][1] > 0 and "kl_behav" in out["pre"][0] and "t_klref" in out["pre"][0]
+    )
+    st = out["pre"][0]
+    assert st["kl_behav"] > st["approx_kl"]
+
+
+def test_cost(dev, net, keys):
+    """Time and extra GPU memory of the reference pass (bf16, chunk 512)."""
+    g = torch.Generator().manual_seed(5)
+    net.train(True)
+    for n in (4096, 32768):
+        data = make_batch(n, dev, net.rules, g)
+        data["act"] = torch.zeros(n, dtype=torch.long, device=dev)
+        lens = (data["tg"] < G2).sum(1)
+        F2.kl_ref_logp(
+            net, {k: v[:1024] for k, v in data.items()}, args(), lens[:1024]
+        )  # warm-up
+        torch.cuda.synchronize()
+        base = torch.cuda.memory_allocated()
+        torch.cuda.reset_peak_memory_stats()
+        t0 = time.time()
+        F2.kl_ref_logp(net, data, args(), lens)
+        torch.cuda.synchronize()
+        print(
+            "ok cost rows %d (token lens uniform 8..%d): %.3fs, peak extra GPU memory %.0f MB"
+            % (
+                n,
+                L_MAX2,
+                time.time() - t0,
+                (torch.cuda.max_memory_allocated() - base) / 1e6,
+            )
+        )
+        del data
+
+
+def main():
+    dev = torch.device("cuda")
+    net, keys = build(dev, sys.argv[1] if len(sys.argv) > 1 else "")
+    test_equivalence(dev, net, keys)
+    test_update(dev, net, keys)
+    test_cost(dev, net, keys)
+    print("ALL OK")
+
+
+if __name__ == "__main__":
+    main()
