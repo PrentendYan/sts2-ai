@@ -32,9 +32,9 @@ def mean(xs):
     return (sum(xs) / len(xs), len(xs)) if xs else (None, 0)
 
 
-for asc, title in ((10, "表 1 A10"), (0, "表 2 A0")):
-    print("## %s (五英雄, 异常局不进分母)\n" % title)
-    print("| 臂 | 局数 | 异常局 | 一幕 Boss % | 二幕 Boss % | 三幕首个 Boss % | 通关 % | 平均层数 | 每局引擎 CPU 秒 | 每局墙钟秒 |")
+for asc, title in ((10, "Table 1 A10"), (0, "Table 2 A0")):
+    print("## %s (five heroes, abnormal runs excluded from denominator)\n" % title)
+    print("| Arm | Runs | Abnormal runs | Act 1 Boss % | Act 2 Boss % | Act 3 first Boss % | Win % | Mean floors | Engine CPU s per run | Wall-clock s per run |")
     print("|---|---|---|---|---|---|---|---|---|---|")
     for a, nm in ARMS:
         if not a.startswith("a%d_" % asc):
@@ -45,8 +45,8 @@ for asc, title in ((10, "表 1 A10"), (0, "表 2 A0")):
               mean([r["floors"] for r in ok])[0] or 0, mean([r["cpu_s"] for r in ok])[0] or 0, mean([r["wall_s"] for r in ok])[0] or 0))
     print()
 
-print("## 表 3 Boss 战 (进入局数 / 该战胜率; 战斗记录 fights, 正常局)\n")
-print("| 臂 | 一幕 Boss 进入 | 一幕 Boss 胜率 | 二幕 Boss 进入 | 二幕 Boss 胜率 | 终局 Boss 1 进入 | 终局 Boss 1 胜率 | 终局 Boss 2 进入 | 终局 Boss 2 胜率 |")
+print("## Table 3 Boss fights (runs entered / win rate of that fight; fight records fights, normal runs)\n")
+print("| Arm | Act 1 Boss entered | Act 1 Boss win rate | Act 2 Boss entered | Act 2 Boss win rate | Final Boss 1 entered | Final Boss 1 win rate | Final Boss 2 entered | Final Boss 2 win rate |")
 print("|---|---|---|---|---|---|---|---|---|")
 for a, nm in ARMS:
     cells = []
@@ -56,22 +56,22 @@ for a, nm in ARMS:
     print("| %s | %s |" % (nm, " | ".join(cells)))
 print()
 
-print("## 表 4 每场战斗平均掉血 (hp_in - hp_out; 输掉的战斗 hp_out = 0; 括号 = 场数)\n")
-print("| 臂 | 幕 | 普通 | 精英 | Boss |")
+print("## Table 4 Mean HP lost per fight (hp_in - hp_out; lost fights hp_out = 0; parentheses = fights)\n")
+print("| Arm | Act | Normal | Elite | Boss |")
 print("|---|---|---|---|---|")
 for a, nm in ARMS:
-    for act in (1, 2, 3, "全部"):
+    for act in (1, 2, 3, "all"):
         cells = []
         for room in ("Monster", "Elite", "Boss"):
-            xs = [f[3] - f[4] for r in sel(a) for f in r["fights"] if f[1] == room and (act == "全部" or f[0] == act)
+            xs = [f[3] - f[4] for r in sel(a) for f in r["fights"] if f[1] == room and (act == "all" or f[0] == act)
                   and f[3] is not None and f[4] is not None]
             mu, k = mean(xs); cells.append("%.1f (%d)" % (mu, k) if k else "- (0)")
         print("| %s | %s | %s |" % (nm, act, " | ".join(cells)))
 print()
 
 by = {(r["m"], r["idx"], r["arm"]): r for r in R}
-print("## McNemar (同机同种子成对, 两局都正常; 精确双侧; b = 比较臂过 S0 没过, c = S0 过比较臂没过)\n")
-print("| 对比 | 指标 | 对数 | 比较臂 % | S0 % | 差 (点) | b | c | p |")
+print("## McNemar (paired same machine same seed, both runs normal; exact two-sided; b = compared arm passed and S0 did not, c = S0 passed and compared arm did not)\n")
+print("| Comparison | Metric | Pairs | Compared arm % | S0 % | Diff (pts) | b | c | p |")
 print("|---|---|---|---|---|---|---|---|---|")
 for x, base, ks in (("a10_S1", "a10_S0", ("B2", "WIN", "B3a")), ("a10_CP", "a10_S0", ("B2", "WIN")), ("a0_CP", "a0_S0", ("B2", "WIN"))):
     for k in ks:
@@ -88,10 +88,10 @@ for x, base, ks in (("a10_S1", "a10_S0", ("B2", "WIN", "B3a")), ("a10_CP", "a10_
         print("| %s vs %s | %s | %d | %s | %s | %+.1f | %d | %d | %.4f |" % (x, base, k, n, pct(xa, n), pct(xs, n), 100.0 * (xa - xs) / max(n, 1), b, c, mcn(b, c)))
 print()
 # terminal boss fight win rate, paired is not possible (different entry sets): two-proportion z test (unpaired, info only)
-print("## 终局 Boss 战胜率差 (S1 vs S0, A10; 两样本比例 z 检验, 不成对)\n")
-print("| 战 | S1 胜/进入 | S0 胜/进入 | 差 (点) | z | p |")
+print("## Final Boss fight win rate diff (S1 vs S0, A10; two-sample proportion z test, unpaired)\n")
+print("| Fight | S1 won/entered | S0 won/entered | Diff (pts) | z | p |")
 print("|---|---|---|---|---|---|")
-for act, bi, nm in ((3, 1, "终局 Boss 1"), (3, 2, "终局 Boss 2")):
+for act, bi, nm in ((3, 1, "Final Boss 1"), (3, 2, "Final Boss 2")):
     st = []
     for a in ("a10_S1", "a10_S0"):
         fs = [f for r in sel(a) for f in r["fights"] if f[0] == act and f[1] == "Boss" and f[2] == bi]
@@ -105,8 +105,8 @@ for act, bi, nm in ((3, 1, "终局 Boss 1"), (3, 2, "终局 Boss 2")):
     else:
         print("| %s | %d/%d | %d/%d | - | - | - |" % (nm, w1, n1, w0, n0))
 print()
-print("## 分英雄 通关 % / 二幕 Boss % (正常局数)\n")
-print("| 英雄 | " + " | ".join(nm for _, nm in ARMS) + " |")
+print("## Per hero win % / Act 2 Boss % (normal runs)\n")
+print("| Hero | " + " | ".join(nm for _, nm in ARMS) + " |")
 print("|---|" + "---|" * len(ARMS))
 for ch in HER:
     cells = []
@@ -115,7 +115,7 @@ for ch in HER:
         cells.append("%s / %s (%d)" % (pct(sum(x["WIN"] for x in m), len(ok)), pct(sum(x["B2"] for x in m), len(ok)), len(ok)))
     print("| %s | %s |" % (ch, " | ".join(cells)))
 print()
-print("## 分机器 通关 % / 二幕 Boss %\n")
+print("## Per machine win % / Act 2 Boss %\n")
 for mach in ("mA", "mB"):
     cells = []
     for a, _ in ARMS:
@@ -123,8 +123,8 @@ for mach in ("mA", "mB"):
         cells.append("%s / %s (%d)" % (pct(sum(x["WIN"] for x in m), len(ok)), pct(sum(x["B2"] for x in m), len(ok)), len(ok)))
     print("| %s | %s |" % (mach, " | ".join(cells)))
 print()
-print("## 求解器统计 (每局均值, 正常局)\n")
-print("| 臂 | 搜索次数 | 每次搜索 ms | 触及时间上限的搜索占比 | 失败 | 退回策略 | solver_errors |")
+print("## Solver stats (mean per run, normal runs)\n")
+print("| Arm | Searches | ms per search | Share of searches hitting time limit | Failures | Policy fallback | solver_errors |")
 print("|---|---|---|---|---|---|---|")
 for a, nm in ARMS:
     ok = sel(a); sv = [r["solver"] or {} for r in ok]; n = max(len(ok), 1)

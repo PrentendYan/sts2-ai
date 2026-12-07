@@ -10,10 +10,10 @@ smk_v2_0000001_Silent_A10 ok abn False end 2 16 b1 True
 ('relic', 'ancient', 'scorer', None) 4
 ('rest', 'rest_site', 'scorer', None) 13
 ('shop', 'shop', 'scorer', None) 5
-[远程路径略]
-[远程路径略]
-0 [远程路径略]
-0 [远程路径略]
-0 [远程路径略]
-0 [远程路径略]
+[remote path omitted]
+[remote path omitted]
+0 [remote path omitted]
+0 [remote path omitted]
+0 [remote path omitted]
+0 [remote path omitted]
 0 total

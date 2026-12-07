@@ -339,15 +339,15 @@ sts2ai/scorer/sim_train.py
        L = []
   -    r0 = {k: v for k, v in runs.items() if v["set"] == "r0"}
   -    L.append(
-  -        "### 1a. 局数 (完整正常局)\n\n| 机器 | 数据集 | 局数 | 行数 |\n|---|---|---|---|"
+  -        "### 1a. Runs (complete normal runs)\n\n| Machine | Dataset | Runs | Rows |\n|---|---|---|---|"
   -    )
-  +    L.append("### 1a. 局数 (完整正常局, 装载剔除后)\n\n| 机器 | 数据集 | 局数 | 行数 |\n|---|---|---|---|")
+  +    L.append("### 1a. Runs (complete normal runs, after load-time drops)\n\n| Machine | Dataset | Runs | Rows |\n|---|---|---|---|")
        cnt_runs = collections.Counter((v["m"], v["set"]) for v in runs.values())
        cnt_rows = collections.Counter((r["m"], r["set"]) for r in rows)
   -    for (m, s), n in sorted(cnt_runs.items()):
   -        L.append("| %s | %s | %d | %d |" % (m, s, n, cnt_rows[(m, s)]))
   -    L.append(
-  -        "\n### 1b. r0 各英雄各难度局数\n\n| 机器 | 英雄 | A0 | A5 | A10 | 合计 |\n|---|---|---|---|---|---|"
+  -        "\n### 1b. r0 runs per hero per difficulty\n\n| Machine | Hero | A0 | A5 | A10 | Total |\n|---|---|---|---|---|---|"
   -    )
   -    c = collections.Counter((v["m"], v["ch"], v["a"]) for v in r0.values())
   -    for m in sorted({v["m"] for v in r0.values()}):
@@ -360,8 +360,8 @@ sts2ai/scorer/sim_train.py
   +    for (m, st), n in sorted(cnt_runs.items()):
   +        L.append("| %s | %s | %d | %d |" % (m, st, n, cnt_rows[(m, st)]))
        L.append(
-  -        "\n### 1c. r0 每类决策行数 / 均匀随机探索行数 (闸门可用)\n\n"
-  -        "| 机器 | 类别 | 行数 | 均匀随机探索 | 强制删牌服务 (商店, 不进闸门) | 均匀探索比例 |\n|---|---|---|---|---|---|"
+  -        "\n### 1c. r0 rows per decision kind / uniform-random exploration rows (gate-usable)\n\n"
+  -        "| Machine | Kind | Rows | Uniform-random exploration | Forced card removal service (shop, not in gate) | Uniform exploration share |\n|---|---|---|---|---|---|"
   -    )
   -    rr = [r for r in rows if r["set"] == "r0"]
   -    for m in sorted({r["m"] for r in rr}):
@@ -374,7 +374,7 @@ sts2ai/scorer/sim_train.py
   -                % (m, k, len(xs), u, fr, u / max(len(xs), 1))
   -            )
   -    L.append(
-  -        "\n### 1d. r0 结果比例 (%)\n\n| 机器 | 难度 | 局数 | 打过一幕 Boss | 二幕 Boss | 三幕首个 Boss | 通关 | 平均到达层数 |\n"
+  -        "\n### 1d. r0 outcome rates (%)\n\n| Machine | Difficulty | Runs | Beat Act 1 Boss | Act 2 Boss | Act 3 first Boss | Win | Mean floor reached |\n"
   -        "|---|---|---|---|---|---|---|---|"
   -    )
   -    for m in sorted({v["m"] for v in r0.values()}):
@@ -403,10 +403,10 @@ sts2ai/scorer/sim_train.py
   -                if j == r["ci"]:
   -                    pick[key] += 1
   -    vals = np.array([pick[k] for k in shown])
-  -    L.append("\n### 1e. r0 (事件, 选项) 被选次数分布 (两台合计, 只算 event_choice)\n")
+  -    L.append("\n### 1e. r0 (event, option) pick count distribution (both machines combined, event_choice only)\n")
   -    if len(vals):
   -        L.append(
-  -            "- (事件, 选项) 对数 %d; 被选次数 中位数 %d, p10 %d, p90 %d, 最大 %d; >= 200 次的对 %d 个, 0 次的对 %d 个。"
+  -            "- (event, option) pairs %d; pick count median %d, p10 %d, p90 %d, max %d; pairs with >= 200 picks %d, pairs with 0 picks %d."
   -            % (
   -                len(vals),
   -                np.median(vals),
@@ -419,12 +419,12 @@ sts2ai/scorer/sim_train.py
   -        )
   -        hist = collections.Counter(min(int(v // 25) * 25, 200) for v in vals)
   -        L.append(
-  -            "- 分桶 (被选次数下限: 对数): "
+  -            "- Buckets (min pick count: pairs): "
   -            + ", ".join("%d+: %d" % (k, hist[k]) for k in sorted(hist))
   -        )
   -        top = sorted(shown, key=lambda k: -pick[k])[:5]
   -        L.append(
-  -            "- 最多的 5 对: "
+  -            "- Top 5 pairs: "
   -            + "; ".join(
   -                "%s / %s %d" % (k[0], str(k[1]).split(".")[-1], pick[k]) for k in top
   -            )
@@ -433,8 +433,8 @@ sts2ai/scorer/sim_train.py
   -    grp = lambda st: st.split("_")[0]
   ... (truncated)
   @@ -230,29 +155,57 @@
-  -        for kk in KINDS + ("合计",):
-  +        for kk in KINDS7 + ("合计",):
+  -        for kk in KINDS + ("total",):
+  +        for kk in KINDS7 + ("total",):
   +            if c[(g, kk, "n")] == 0:
   +                continue
                L.append(
@@ -442,9 +442,9 @@ sts2ai/scorer/sim_train.py
                    % (g, nrun[g], kk, c[(g, kk, "n")], c[(g, kk, "u")], c[(g, kk, 1)], c[(g, kk, 2)], c[(g, kk, 3)])
                )
        L.append(
-  -        "\n### 1g. r0 闸门可用行 (均匀随机探索且候选 > 1) 各幕行数\n\n| 类别 | 一幕 | 二幕 | 三幕 | 合计 |\n|---|---|---|---|---|"
-  +        "\n### 1c. 闸门可用行 (探索数据集, 均匀随机探索且候选 > 1) 各幕行数 / 其中 30 秒档局的行\n\n"
-  +        "| 类别 | 一幕 | 二幕 | 三幕 | 合计 | 30 秒档局 |\n|---|---|---|---|---|---|"
+  -        "\n### 1g. r0 gate-usable rows (uniform-random exploration and candidates > 1) per act\n\n| Kind | Act 1 | Act 2 | Act 3 | Total |\n|---|---|---|---|---|"
+  +        "\n### 1c. Gate-usable rows (exploration dataset, uniform-random exploration and candidates > 1) per act / of which rows from 30 s tier runs\n\n"
+  +        "| Kind | Act 1 | Act 2 | Act 3 | Total | 30 s tier runs |\n|---|---|---|---|---|---|"
        )
   +    gr = [r for r in rows if r["set"] in GATE_SETS and is_uniform(r) and len(r["c"]) > 1]
   +    c = collections.Counter((r["k"], act3(r["act"])) for r in gr)
@@ -453,8 +453,8 @@ sts2ai/scorer/sim_train.py
   +        xs = [c[(kk, a)] for a in (1, 2, 3)]
   +        L.append("| %s | %d | %d | %d | %d | %d |" % (kk, *xs, sum(xs), c30[kk]))
   +    L.append(
-  +        "\n### 1d. 结果比例 (%%, 探索数据集)\n\n| 数据集组 | 难度 | 局数 | 打过一幕 Boss | 二幕 Boss | 三幕首个 Boss | 通关 | "
-  +        "平均到达层数 |\n|---|---|---|---|---|---|---|---|"
+  +        "\n### 1d. Outcome rates (%%, exploration dataset)\n\n| Dataset group | Difficulty | Runs | Beat Act 1 Boss | Act 2 Boss | Act 3 first Boss | Win | "
+  +        "Mean floor reached |\n|---|---|---|---|---|---|---|---|"
   +    )
   +    for g in GATE_SETS:
   +        for a in (0, 5, 10, "all"):
@@ -466,7 +466,7 @@ sts2ai/scorer/sim_train.py
   +                "| %s | %s | %d | %.1f | %.1f | %.1f | %.1f | %.1f |"
   +                % (g, a, n, *[100.0 * sum(v[k] for v in xs) / n for k in MS], sum(v["fr"] or 0 for v in xs) / n)
   +            )
-  +    L.append("\n### 1e. 求解器档位 (局数)\n\n| 数据集组 | 档位 | 预算 ms | 局数 |\n|---|---|---|---|")
+  +    L.append("\n### 1e. Solver tiers (runs)\n\n| Dataset group | Tier | Budget ms | Runs |\n|---|---|---|---|")
        c = collections.Counter(
   -        (r["k"], act3(r["act"])) for r in rr if is_uniform(r) and len(r["c"]) > 1
   +        (grp(v["set"]), v.get("prof") or "Medium", v.get("bud") or 3000) for v in runs.values()
@@ -480,8 +480,8 @@ sts2ai/scorer/sim_train.py
   +    for v in runs.values():
   +        abb[grp(v["set"])] += int(v.get("abb") or 0)
        L.append(
-  -        "\n### 1h. 求解器档位 (局数)\n\n| 数据集组 | 档位 | 局数 |\n|---|---|---|"
-  +        "\n- 生成器拦下的幕开头绕过先古步数 (ancient_bypass_blocked, 不是跳过; 只有 747a89f 以后的生成器记): "
+  -        "\n### 1h. Solver tiers (runs)\n\n| Dataset group | Tier | Runs |\n|---|---|---|"
+  +        "\n- Act-start Ancient bypass steps blocked by the generator (ancient_bypass_blocked, not a skip; only logged by generators from 747a89f on): "
   +        + ", ".join("%s %d" % kv for kv in sorted(abb.items()) if kv[1])
        )
   -    c = collections.Counter((grp(v["set"]), v.get("prof") or "Medium") for v in runs.values())

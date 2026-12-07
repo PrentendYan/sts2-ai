@@ -25,7 +25,7 @@ for h in ("IRONCLAD", "SILENT", "DEFECT", "REGENT", "NECROBINDER", "FOOL"):
         if hh == h and w in ("policy", "scorer_value", "scorer_imit"):
             tot[c] += n
     top = [c for c, _ in tot.most_common(20)]
-    lines.append("\n### %s (一幕 1-5 层选牌, 首选率 = 被选次数/出现次数, 括号 = 出现次数)" % h)
+    lines.append("\n### %s (Act 1 floors 1-5 card reward, top pick rate = times chosen/times shown, parentheses = times shown)" % h)
     lines.append("| card | " + " | ".join(LAB[w] for w in WHO) + " |"); lines.append("|---" * 6 + "|")
     cols = {w: [] for w in WHO}
     for c in top:

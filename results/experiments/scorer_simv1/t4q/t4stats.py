@@ -26,8 +26,8 @@ def pct(x, n):
 def sel(arm, m=None, ch=None):
     return [r for r in R if r["arm"] == arm and (m is None or r["m"] == m) and (ch is None or r["char"] == ch)]
 
-print("## 每臂 (五英雄, 异常局不进分母)\n")
-print("| 臂 | 局数 | 异常局 | 异常 % | 一幕 Boss % | 二幕 Boss % | 三幕首个 Boss % | 通关 % | 平均到达层数 |")
+print("## Per arm (five heroes, abnormal runs excluded from denominator)\n")
+print("| Arm | Runs | Abnormal runs | Abnormal % | Act 1 Boss % | Act 2 Boss % | Act 3 first Boss % | Win % | Mean floor reached |")
 print("|---|---|---|---|---|---|---|---|---|")
 for a in ARMS:
     rs = sel(a); ok = [r for r in rs if not r["abn"]]; n = len(ok); m = [met(r) for r in ok]
@@ -36,8 +36,8 @@ for a in ARMS:
           *(pct(sum(x[k] for x in m), n) for k in ("B1", "B2", "B3a", "WIN")), sum(fl) / max(len(fl), 1)))
 print()
 by = {(r["m"], r["idx"], r["arm"]): r for r in R}
-print("## McNemar (同机同种子成对, 两局都正常; 精确双侧; b = 打分臂过 P 没过, c = P 过打分臂没过)\n")
-print("| 对比 | 范围 | 指标 | 对数 | 打分臂 % | P % | 差 (点) | b | c | p |")
+print("## McNemar (paired same machine same seed, both runs normal; exact two-sided; b = scorer arm passed and P did not, c = P passed and scorer arm did not)\n")
+print("| Comparison | Scope | Metric | Pairs | Scorer arm % | P % | Diff (pts) | b | c | p |")
 print("|---|---|---|---|---|---|---|---|---|---|")
 for a in ("Qc", "Qall"):
     for mach in (None, "mA", "mB"):
@@ -52,10 +52,10 @@ for a in ("Qc", "Qall"):
                 prs.append((met(q)[k], met(r)[k]))
             n = len(prs); b = sum(x and not y for x, y in prs); c = sum(y and not x for x, y in prs)
             xa = sum(x for x, _ in prs); xp = sum(y for _, y in prs)
-            print("| %s vs P | %s | %s | %d | %s | %s | %+.1f | %d | %d | %.4f |" % (a, mach or "两台", k, n, pct(xa, n), pct(xp, n), 100.0 * (xa - xp) / max(n, 1), b, c, mcn(b, c)))
+            print("| %s vs P | %s | %s | %d | %s | %s | %+.1f | %d | %d | %.4f |" % (a, mach or "both", k, n, pct(xa, n), pct(xp, n), 100.0 * (xa - xp) / max(n, 1), b, c, mcn(b, c)))
 print()
-print("## 分英雄 / 分机器 二幕 Boss % (正常局数)\n")
-print("| 分组 | P | Qc | Qall |")
+print("## Per hero / per machine Act 2 Boss % (normal runs)\n")
+print("| Group | P | Qc | Qall |")
 print("|---|---|---|---|")
 for ch in HER:
     cells = []
@@ -70,8 +70,8 @@ for m in ("mA", "mB"):
         cells.append("%s (%d)" % (pct(sum(met(r)["B2"] for r in ok), len(ok)), len(ok)))
     print("| %s | %s |" % (m, " | ".join(cells)))
 print()
-print("## 打分器使用 (scorer 步 / 退回步, 五英雄正常局)\n")
-print("| 臂 | card_reward | shop | relic | remove | event | 合计退回 | scorer_error | 退回原因 |")
+print("## Scorer usage (scorer steps / fallback steps, five heroes normal runs)\n")
+print("| Arm | card_reward | shop | relic | remove | event | Total fallbacks | scorer_error | Fallback reasons |")
 print("|---|---|---|---|---|---|---|---|---|")
 for a in ARMS:
     tot = defaultdict(lambda: [0, 0]); why = Counter()
@@ -84,8 +84,8 @@ for a in ARMS:
     print("| %s | %s | %d | %d | %s |" % (a, " | ".join("%d / %d" % tuple(tot[k]) for k in ("card_reward", "shop", "relic", "remove", "event")),
           sum(v[1] for v in tot.values()), se, "; ".join("%s: %d" % kv for kv in why.most_common(5)) or "-"))
 print()
-print("## 选牌行为 (五英雄; 决策记录)\n")
-print("| 臂 | 一幕前 5 层跳过率 (有跳过项的屏) | 全部选牌屏跳过率 | 所选牌攻击牌占比 | 平均牌组张数 (终局, 正常局) |")
+print("## Card reward behaviour (five heroes; decision records)\n")
+print("| Arm | Act 1 first 5 floors skip rate (screens with a skip option) | Skip rate over all card reward screens | Attack share of chosen cards | Mean deck size (end of run, normal runs) |")
 print("|---|---|---|---|---|")
 for a in ARMS:
     c = Counter()

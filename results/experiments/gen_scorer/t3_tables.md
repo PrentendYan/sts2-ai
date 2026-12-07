@@ -2,82 +2,82 @@
 
 | arm | hero | machine | runs | abnormal | beat B1 | beat B2 | beat B3a | win | mean floors |
 |---|---|---|---|---|---|---|---|---|---|
-| P | Ironclad | 训练机 A | 50 | 0 | 78.0 | 46.0 | 18.0 | 4.0 | 37.0 |
-| P | Ironclad | 训练机 B | 50 | 0 | 96.0 | 48.0 | 20.0 | 4.0 | 40.6 |
+| P | Ironclad | Machine A | 50 | 0 | 78.0 | 46.0 | 18.0 | 4.0 | 37.0 |
+| P | Ironclad | Machine B | 50 | 0 | 96.0 | 48.0 | 20.0 | 4.0 | 40.6 |
 | P | Ironclad | all | 100 | 0 | 87.0 | 47.0 | 19.0 | 4.0 | 38.8 |
-| P | Silent | 训练机 A | 50 | 0 | 40.0 | 6.0 | 0.0 | 0.0 | 23.3 |
-| P | Silent | 训练机 B | 50 | 0 | 36.0 | 2.0 | 0.0 | 0.0 | 21.3 |
+| P | Silent | Machine A | 50 | 0 | 40.0 | 6.0 | 0.0 | 0.0 | 23.3 |
+| P | Silent | Machine B | 50 | 0 | 36.0 | 2.0 | 0.0 | 0.0 | 21.3 |
 | P | Silent | all | 100 | 0 | 38.0 | 4.0 | 0.0 | 0.0 | 22.3 |
-| P | Defect | 训练机 A | 50 | 0 | 90.0 | 44.0 | 12.0 | 0.0 | 37.8 |
-| P | Defect | 训练机 B | 50 | 0 | 94.0 | 32.0 | 10.0 | 2.0 | 37.1 |
+| P | Defect | Machine A | 50 | 0 | 90.0 | 44.0 | 12.0 | 0.0 | 37.8 |
+| P | Defect | Machine B | 50 | 0 | 94.0 | 32.0 | 10.0 | 2.0 | 37.1 |
 | P | Defect | all | 100 | 0 | 92.0 | 38.0 | 11.0 | 1.0 | 37.4 |
-| P | Regent | 训练机 A | 50 | 0 | 62.0 | 22.0 | 0.0 | 0.0 | 29.8 |
-| P | Regent | 训练机 B | 50 | 0 | 74.0 | 30.0 | 2.0 | 0.0 | 33.3 |
+| P | Regent | Machine A | 50 | 0 | 62.0 | 22.0 | 0.0 | 0.0 | 29.8 |
+| P | Regent | Machine B | 50 | 0 | 74.0 | 30.0 | 2.0 | 0.0 | 33.3 |
 | P | Regent | all | 100 | 0 | 68.0 | 26.0 | 1.0 | 0.0 | 31.6 |
-| P | Necrobinder | 训练机 A | 50 | 0 | 46.0 | 10.0 | 0.0 | 0.0 | 24.2 |
-| P | Necrobinder | 训练机 B | 50 | 0 | 48.0 | 6.0 | 0.0 | 0.0 | 24.8 |
+| P | Necrobinder | Machine A | 50 | 0 | 46.0 | 10.0 | 0.0 | 0.0 | 24.2 |
+| P | Necrobinder | Machine B | 50 | 0 | 48.0 | 6.0 | 0.0 | 0.0 | 24.8 |
 | P | Necrobinder | all | 100 | 0 | 47.0 | 8.0 | 0.0 | 0.0 | 24.5 |
-| P | Fool | 训练机 A | 50 | 0 | 52.0 | 20.0 | 10.0 | 4.0 | 28.3 |
-| P | Fool | 训练机 B | 50 | 0 | 68.0 | 24.0 | 2.0 | 0.0 | 31.3 |
+| P | Fool | Machine A | 50 | 0 | 52.0 | 20.0 | 10.0 | 4.0 | 28.3 |
+| P | Fool | Machine B | 50 | 0 | 68.0 | 24.0 | 2.0 | 0.0 | 31.3 |
 | P | Fool | all | 100 | 0 | 60.0 | 22.0 | 6.0 | 2.0 | 29.8 |
-| V | Ironclad | 训练机 A | 50 | 0 | 14.0 | 8.0 | 4.0 | 0.0 | 16.8 |
-| V | Ironclad | 训练机 B | 50 | 0 | 20.0 | 0.0 | 0.0 | 0.0 | 16.4 |
+| V | Ironclad | Machine A | 50 | 0 | 14.0 | 8.0 | 4.0 | 0.0 | 16.8 |
+| V | Ironclad | Machine B | 50 | 0 | 20.0 | 0.0 | 0.0 | 0.0 | 16.4 |
 | V | Ironclad | all | 100 | 0 | 17.0 | 4.0 | 2.0 | 0.0 | 16.6 |
-| V | Silent | 训练机 A | 50 | 0 | 0.0 | 0.0 | 0.0 | 0.0 | 12.9 |
-| V | Silent | 训练机 B | 50 | 0 | 10.0 | 2.0 | 0.0 | 0.0 | 15.3 |
+| V | Silent | Machine A | 50 | 0 | 0.0 | 0.0 | 0.0 | 0.0 | 12.9 |
+| V | Silent | Machine B | 50 | 0 | 10.0 | 2.0 | 0.0 | 0.0 | 15.3 |
 | V | Silent | all | 100 | 0 | 5.0 | 1.0 | 0.0 | 0.0 | 14.1 |
-| V | Defect | 训练机 A | 50 | 0 | 22.0 | 4.0 | 0.0 | 0.0 | 19.3 |
-| V | Defect | 训练机 B | 50 | 0 | 22.0 | 0.0 | 0.0 | 0.0 | 18.4 |
+| V | Defect | Machine A | 50 | 0 | 22.0 | 4.0 | 0.0 | 0.0 | 19.3 |
+| V | Defect | Machine B | 50 | 0 | 22.0 | 0.0 | 0.0 | 0.0 | 18.4 |
 | V | Defect | all | 100 | 0 | 22.0 | 2.0 | 0.0 | 0.0 | 18.9 |
-| V | Regent | 训练机 A | 50 | 0 | 10.0 | 0.0 | 0.0 | 0.0 | 16.0 |
-| V | Regent | 训练机 B | 50 | 0 | 12.0 | 0.0 | 0.0 | 0.0 | 14.5 |
+| V | Regent | Machine A | 50 | 0 | 10.0 | 0.0 | 0.0 | 0.0 | 16.0 |
+| V | Regent | Machine B | 50 | 0 | 12.0 | 0.0 | 0.0 | 0.0 | 14.5 |
 | V | Regent | all | 100 | 0 | 11.0 | 0.0 | 0.0 | 0.0 | 15.3 |
-| V | Necrobinder | 训练机 A | 50 | 0 | 2.0 | 0.0 | 0.0 | 0.0 | 13.2 |
-| V | Necrobinder | 训练机 B | 50 | 0 | 18.0 | 4.0 | 2.0 | 0.0 | 18.0 |
+| V | Necrobinder | Machine A | 50 | 0 | 2.0 | 0.0 | 0.0 | 0.0 | 13.2 |
+| V | Necrobinder | Machine B | 50 | 0 | 18.0 | 4.0 | 2.0 | 0.0 | 18.0 |
 | V | Necrobinder | all | 100 | 0 | 10.0 | 2.0 | 1.0 | 0.0 | 15.6 |
-| V | Fool | 训练机 A | 50 | 0 | 22.0 | 0.0 | 0.0 | 0.0 | 18.9 |
-| V | Fool | 训练机 B | 50 | 0 | 26.0 | 2.0 | 0.0 | 0.0 | 20.3 |
+| V | Fool | Machine A | 50 | 0 | 22.0 | 0.0 | 0.0 | 0.0 | 18.9 |
+| V | Fool | Machine B | 50 | 0 | 26.0 | 2.0 | 0.0 | 0.0 | 20.3 |
 | V | Fool | all | 100 | 0 | 24.0 | 1.0 | 0.0 | 0.0 | 19.6 |
-| I | Ironclad | 训练机 A | 50 | 0 | 18.0 | 2.0 | 0.0 | 0.0 | 16.1 |
-| I | Ironclad | 训练机 B | 50 | 0 | 32.0 | 2.0 | 0.0 | 0.0 | 19.6 |
+| I | Ironclad | Machine A | 50 | 0 | 18.0 | 2.0 | 0.0 | 0.0 | 16.1 |
+| I | Ironclad | Machine B | 50 | 0 | 32.0 | 2.0 | 0.0 | 0.0 | 19.6 |
 | I | Ironclad | all | 100 | 0 | 25.0 | 2.0 | 0.0 | 0.0 | 17.9 |
-| I | Silent | 训练机 A | 50 | 0 | 14.0 | 4.0 | 2.0 | 0.0 | 16.4 |
-| I | Silent | 训练机 B | 50 | 0 | 10.0 | 0.0 | 0.0 | 0.0 | 15.1 |
+| I | Silent | Machine A | 50 | 0 | 14.0 | 4.0 | 2.0 | 0.0 | 16.4 |
+| I | Silent | Machine B | 50 | 0 | 10.0 | 0.0 | 0.0 | 0.0 | 15.1 |
 | I | Silent | all | 100 | 0 | 12.0 | 2.0 | 1.0 | 0.0 | 15.7 |
-| I | Defect | 训练机 A | 50 | 0 | 14.0 | 0.0 | 0.0 | 0.0 | 16.7 |
-| I | Defect | 训练机 B | 50 | 0 | 42.0 | 0.0 | 0.0 | 0.0 | 21.2 |
+| I | Defect | Machine A | 50 | 0 | 14.0 | 0.0 | 0.0 | 0.0 | 16.7 |
+| I | Defect | Machine B | 50 | 0 | 42.0 | 0.0 | 0.0 | 0.0 | 21.2 |
 | I | Defect | all | 100 | 0 | 28.0 | 0.0 | 0.0 | 0.0 | 19.0 |
-| I | Regent | 训练机 A | 50 | 0 | 34.0 | 10.0 | 2.0 | 0.0 | 21.1 |
-| I | Regent | 训练机 B | 50 | 0 | 20.0 | 0.0 | 0.0 | 0.0 | 16.2 |
+| I | Regent | Machine A | 50 | 0 | 34.0 | 10.0 | 2.0 | 0.0 | 21.1 |
+| I | Regent | Machine B | 50 | 0 | 20.0 | 0.0 | 0.0 | 0.0 | 16.2 |
 | I | Regent | all | 100 | 0 | 27.0 | 5.0 | 1.0 | 0.0 | 18.6 |
-| I | Necrobinder | 训练机 A | 50 | 0 | 14.0 | 2.0 | 0.0 | 0.0 | 15.4 |
-| I | Necrobinder | 训练机 B | 50 | 0 | 26.0 | 0.0 | 0.0 | 0.0 | 18.4 |
+| I | Necrobinder | Machine A | 50 | 0 | 14.0 | 2.0 | 0.0 | 0.0 | 15.4 |
+| I | Necrobinder | Machine B | 50 | 0 | 26.0 | 0.0 | 0.0 | 0.0 | 18.4 |
 | I | Necrobinder | all | 100 | 0 | 20.0 | 1.0 | 0.0 | 0.0 | 16.9 |
-| I | Fool | 训练机 A | 50 | 0 | 34.0 | 6.0 | 0.0 | 0.0 | 20.6 |
-| I | Fool | 训练机 B | 50 | 0 | 44.0 | 10.0 | 2.0 | 0.0 | 23.2 |
+| I | Fool | Machine A | 50 | 0 | 34.0 | 6.0 | 0.0 | 0.0 | 20.6 |
+| I | Fool | Machine B | 50 | 0 | 44.0 | 10.0 | 2.0 | 0.0 | 23.2 |
 | I | Fool | all | 100 | 0 | 39.0 | 8.0 | 1.0 | 0.0 | 21.9 |
 
 ## five heroes combined (no Fool) and Fool separately
 
 | arm | set | machine | runs | abnormal | beat B1 | beat B2 | beat B3a | win | mean floors | abnormal % of all |
 |---|---|---|---|---|---|---|---|---|---|---|
-| P | 5 heroes | 训练机 A | 250 | 0 | 63.2 | 25.6 | 6.0 | 0.8 | 30.4 | 0.0 |
-| P | 5 heroes | 训练机 B | 250 | 0 | 69.6 | 23.6 | 6.4 | 1.2 | 31.4 | 0.0 |
+| P | 5 heroes | Machine A | 250 | 0 | 63.2 | 25.6 | 6.0 | 0.8 | 30.4 | 0.0 |
+| P | 5 heroes | Machine B | 250 | 0 | 69.6 | 23.6 | 6.4 | 1.2 | 31.4 | 0.0 |
 | P | 5 heroes | all | 500 | 0 | 66.4 | 24.6 | 6.2 | 1.0 | 30.9 | 0.0 |
-| P | Fool | 训练机 A | 50 | 0 | 52.0 | 20.0 | 10.0 | 4.0 | 28.3 | 0.0 |
-| P | Fool | 训练机 B | 50 | 0 | 68.0 | 24.0 | 2.0 | 0.0 | 31.3 | 0.0 |
+| P | Fool | Machine A | 50 | 0 | 52.0 | 20.0 | 10.0 | 4.0 | 28.3 | 0.0 |
+| P | Fool | Machine B | 50 | 0 | 68.0 | 24.0 | 2.0 | 0.0 | 31.3 | 0.0 |
 | P | Fool | all | 100 | 0 | 60.0 | 22.0 | 6.0 | 2.0 | 29.8 | 0.0 |
-| V | 5 heroes | 训练机 A | 250 | 0 | 9.6 | 2.4 | 0.8 | 0.0 | 15.6 | 0.0 |
-| V | 5 heroes | 训练机 B | 250 | 0 | 16.4 | 1.2 | 0.4 | 0.0 | 16.5 | 0.0 |
+| V | 5 heroes | Machine A | 250 | 0 | 9.6 | 2.4 | 0.8 | 0.0 | 15.6 | 0.0 |
+| V | 5 heroes | Machine B | 250 | 0 | 16.4 | 1.2 | 0.4 | 0.0 | 16.5 | 0.0 |
 | V | 5 heroes | all | 500 | 0 | 13.0 | 1.8 | 0.6 | 0.0 | 16.1 | 0.0 |
-| V | Fool | 训练机 A | 50 | 0 | 22.0 | 0.0 | 0.0 | 0.0 | 18.9 | 0.0 |
-| V | Fool | 训练机 B | 50 | 0 | 26.0 | 2.0 | 0.0 | 0.0 | 20.3 | 0.0 |
+| V | Fool | Machine A | 50 | 0 | 22.0 | 0.0 | 0.0 | 0.0 | 18.9 | 0.0 |
+| V | Fool | Machine B | 50 | 0 | 26.0 | 2.0 | 0.0 | 0.0 | 20.3 | 0.0 |
 | V | Fool | all | 100 | 0 | 24.0 | 1.0 | 0.0 | 0.0 | 19.6 | 0.0 |
-| I | 5 heroes | 训练机 A | 250 | 0 | 18.8 | 3.6 | 0.8 | 0.0 | 17.1 | 0.0 |
-| I | 5 heroes | 训练机 B | 250 | 0 | 26.0 | 0.4 | 0.0 | 0.0 | 18.1 | 0.0 |
+| I | 5 heroes | Machine A | 250 | 0 | 18.8 | 3.6 | 0.8 | 0.0 | 17.1 | 0.0 |
+| I | 5 heroes | Machine B | 250 | 0 | 26.0 | 0.4 | 0.0 | 0.0 | 18.1 | 0.0 |
 | I | 5 heroes | all | 500 | 0 | 22.4 | 2.0 | 0.4 | 0.0 | 17.6 | 0.0 |
-| I | Fool | 训练机 A | 50 | 0 | 34.0 | 6.0 | 0.0 | 0.0 | 20.6 | 0.0 |
-| I | Fool | 训练机 B | 50 | 0 | 44.0 | 10.0 | 2.0 | 0.0 | 23.2 | 0.0 |
+| I | Fool | Machine A | 50 | 0 | 34.0 | 6.0 | 0.0 | 0.0 | 20.6 | 0.0 |
+| I | Fool | Machine B | 50 | 0 | 44.0 | 10.0 | 2.0 | 0.0 | 23.2 | 0.0 |
 | I | Fool | all | 100 | 0 | 39.0 | 8.0 | 1.0 | 0.0 | 21.9 | 0.0 |
 
 ## paired tests (McNemar, exact two-sided binomial on discordant pairs; pairs = same machine + same seed, both runs normal)
@@ -92,22 +92,22 @@
 | 5 heroes | all | B3a | I vs P | 500 | 0.4 | 6.2 | -5.8 | 2 | 31 | 0.0000 |
 | 5 heroes | all | WIN | V vs P | 500 | 0.0 | 1.0 | -1.0 | 0 | 5 | 0.0625 |
 | 5 heroes | all | WIN | I vs P | 500 | 0.0 | 1.0 | -1.0 | 0 | 5 | 0.0625 |
-| 5 heroes | 训练机 A | B2 | V vs P | 250 | 2.4 | 25.6 | -23.2 | 2 | 60 | 0.0000 |
-| 5 heroes | 训练机 A | B2 | I vs P | 250 | 3.6 | 25.6 | -22.0 | 5 | 60 | 0.0000 |
-| 5 heroes | 训练机 A | B1 | V vs P | 250 | 9.6 | 63.2 | -53.6 | 2 | 136 | 0.0000 |
-| 5 heroes | 训练机 A | B1 | I vs P | 250 | 18.8 | 63.2 | -44.4 | 11 | 122 | 0.0000 |
-| 5 heroes | 训练机 A | B3a | V vs P | 250 | 0.8 | 6.0 | -5.2 | 1 | 14 | 0.0010 |
-| 5 heroes | 训练机 A | B3a | I vs P | 250 | 0.8 | 6.0 | -5.2 | 2 | 15 | 0.0023 |
-| 5 heroes | 训练机 A | WIN | V vs P | 250 | 0.0 | 0.8 | -0.8 | 0 | 2 | 0.5000 |
-| 5 heroes | 训练机 A | WIN | I vs P | 250 | 0.0 | 0.8 | -0.8 | 0 | 2 | 0.5000 |
-| 5 heroes | 训练机 B | B2 | V vs P | 250 | 1.2 | 23.6 | -22.4 | 2 | 58 | 0.0000 |
-| 5 heroes | 训练机 B | B2 | I vs P | 250 | 0.4 | 23.6 | -23.2 | 0 | 58 | 0.0000 |
-| 5 heroes | 训练机 B | B1 | V vs P | 250 | 16.4 | 69.6 | -53.2 | 10 | 143 | 0.0000 |
-| 5 heroes | 训练机 B | B1 | I vs P | 250 | 26.0 | 69.6 | -43.6 | 8 | 117 | 0.0000 |
-| 5 heroes | 训练机 B | B3a | V vs P | 250 | 0.4 | 6.4 | -6.0 | 1 | 16 | 0.0003 |
-| 5 heroes | 训练机 B | B3a | I vs P | 250 | 0.0 | 6.4 | -6.4 | 0 | 16 | 0.0000 |
-| 5 heroes | 训练机 B | WIN | V vs P | 250 | 0.0 | 1.2 | -1.2 | 0 | 3 | 0.2500 |
-| 5 heroes | 训练机 B | WIN | I vs P | 250 | 0.0 | 1.2 | -1.2 | 0 | 3 | 0.2500 |
+| 5 heroes | Machine A | B2 | V vs P | 250 | 2.4 | 25.6 | -23.2 | 2 | 60 | 0.0000 |
+| 5 heroes | Machine A | B2 | I vs P | 250 | 3.6 | 25.6 | -22.0 | 5 | 60 | 0.0000 |
+| 5 heroes | Machine A | B1 | V vs P | 250 | 9.6 | 63.2 | -53.6 | 2 | 136 | 0.0000 |
+| 5 heroes | Machine A | B1 | I vs P | 250 | 18.8 | 63.2 | -44.4 | 11 | 122 | 0.0000 |
+| 5 heroes | Machine A | B3a | V vs P | 250 | 0.8 | 6.0 | -5.2 | 1 | 14 | 0.0010 |
+| 5 heroes | Machine A | B3a | I vs P | 250 | 0.8 | 6.0 | -5.2 | 2 | 15 | 0.0023 |
+| 5 heroes | Machine A | WIN | V vs P | 250 | 0.0 | 0.8 | -0.8 | 0 | 2 | 0.5000 |
+| 5 heroes | Machine A | WIN | I vs P | 250 | 0.0 | 0.8 | -0.8 | 0 | 2 | 0.5000 |
+| 5 heroes | Machine B | B2 | V vs P | 250 | 1.2 | 23.6 | -22.4 | 2 | 58 | 0.0000 |
+| 5 heroes | Machine B | B2 | I vs P | 250 | 0.4 | 23.6 | -23.2 | 0 | 58 | 0.0000 |
+| 5 heroes | Machine B | B1 | V vs P | 250 | 16.4 | 69.6 | -53.2 | 10 | 143 | 0.0000 |
+| 5 heroes | Machine B | B1 | I vs P | 250 | 26.0 | 69.6 | -43.6 | 8 | 117 | 0.0000 |
+| 5 heroes | Machine B | B3a | V vs P | 250 | 0.4 | 6.4 | -6.0 | 1 | 16 | 0.0003 |
+| 5 heroes | Machine B | B3a | I vs P | 250 | 0.0 | 6.4 | -6.4 | 0 | 16 | 0.0000 |
+| 5 heroes | Machine B | WIN | V vs P | 250 | 0.0 | 1.2 | -1.2 | 0 | 3 | 0.2500 |
+| 5 heroes | Machine B | WIN | I vs P | 250 | 0.0 | 1.2 | -1.2 | 0 | 3 | 0.2500 |
 | Fool (report only) | all | B2 | V vs P | 100 | 1.0 | 22.0 | -21.0 | 0 | 21 | 0.0000 |
 | Fool (report only) | all | B2 | I vs P | 100 | 8.0 | 22.0 | -14.0 | 4 | 18 | 0.0043 |
 | Fool (report only) | all | B1 | V vs P | 100 | 24.0 | 60.0 | -36.0 | 4 | 40 | 0.0000 |
@@ -116,22 +116,22 @@
 | Fool (report only) | all | B3a | I vs P | 100 | 1.0 | 6.0 | -5.0 | 1 | 6 | 0.1250 |
 | Fool (report only) | all | WIN | V vs P | 100 | 0.0 | 2.0 | -2.0 | 0 | 2 | 0.5000 |
 | Fool (report only) | all | WIN | I vs P | 100 | 0.0 | 2.0 | -2.0 | 0 | 2 | 0.5000 |
-| Fool (report only) | 训练机 A | B2 | V vs P | 50 | 0.0 | 20.0 | -20.0 | 0 | 10 | 0.0020 |
-| Fool (report only) | 训练机 A | B2 | I vs P | 50 | 6.0 | 20.0 | -14.0 | 2 | 9 | 0.0654 |
-| Fool (report only) | 训练机 A | B1 | V vs P | 50 | 22.0 | 52.0 | -30.0 | 3 | 18 | 0.0015 |
-| Fool (report only) | 训练机 A | B1 | I vs P | 50 | 34.0 | 52.0 | -18.0 | 8 | 17 | 0.1078 |
-| Fool (report only) | 训练机 A | B3a | V vs P | 50 | 0.0 | 10.0 | -10.0 | 0 | 5 | 0.0625 |
-| Fool (report only) | 训练机 A | B3a | I vs P | 50 | 0.0 | 10.0 | -10.0 | 0 | 5 | 0.0625 |
-| Fool (report only) | 训练机 A | WIN | V vs P | 50 | 0.0 | 4.0 | -4.0 | 0 | 2 | 0.5000 |
-| Fool (report only) | 训练机 A | WIN | I vs P | 50 | 0.0 | 4.0 | -4.0 | 0 | 2 | 0.5000 |
-| Fool (report only) | 训练机 B | B2 | V vs P | 50 | 2.0 | 24.0 | -22.0 | 0 | 11 | 0.0010 |
-| Fool (report only) | 训练机 B | B2 | I vs P | 50 | 10.0 | 24.0 | -14.0 | 2 | 9 | 0.0654 |
-| Fool (report only) | 训练机 B | B1 | V vs P | 50 | 26.0 | 68.0 | -42.0 | 1 | 22 | 0.0000 |
-| Fool (report only) | 训练机 B | B1 | I vs P | 50 | 44.0 | 68.0 | -24.0 | 3 | 15 | 0.0075 |
-| Fool (report only) | 训练机 B | B3a | V vs P | 50 | 0.0 | 2.0 | -2.0 | 0 | 1 | 1.0000 |
-| Fool (report only) | 训练机 B | B3a | I vs P | 50 | 2.0 | 2.0 | +0.0 | 1 | 1 | 1.0000 |
-| Fool (report only) | 训练机 B | WIN | V vs P | 50 | 0.0 | 0.0 | +0.0 | 0 | 0 | 1.0000 |
-| Fool (report only) | 训练机 B | WIN | I vs P | 50 | 0.0 | 0.0 | +0.0 | 0 | 0 | 1.0000 |
+| Fool (report only) | Machine A | B2 | V vs P | 50 | 0.0 | 20.0 | -20.0 | 0 | 10 | 0.0020 |
+| Fool (report only) | Machine A | B2 | I vs P | 50 | 6.0 | 20.0 | -14.0 | 2 | 9 | 0.0654 |
+| Fool (report only) | Machine A | B1 | V vs P | 50 | 22.0 | 52.0 | -30.0 | 3 | 18 | 0.0015 |
+| Fool (report only) | Machine A | B1 | I vs P | 50 | 34.0 | 52.0 | -18.0 | 8 | 17 | 0.1078 |
+| Fool (report only) | Machine A | B3a | V vs P | 50 | 0.0 | 10.0 | -10.0 | 0 | 5 | 0.0625 |
+| Fool (report only) | Machine A | B3a | I vs P | 50 | 0.0 | 10.0 | -10.0 | 0 | 5 | 0.0625 |
+| Fool (report only) | Machine A | WIN | V vs P | 50 | 0.0 | 4.0 | -4.0 | 0 | 2 | 0.5000 |
+| Fool (report only) | Machine A | WIN | I vs P | 50 | 0.0 | 4.0 | -4.0 | 0 | 2 | 0.5000 |
+| Fool (report only) | Machine B | B2 | V vs P | 50 | 2.0 | 24.0 | -22.0 | 0 | 11 | 0.0010 |
+| Fool (report only) | Machine B | B2 | I vs P | 50 | 10.0 | 24.0 | -14.0 | 2 | 9 | 0.0654 |
+| Fool (report only) | Machine B | B1 | V vs P | 50 | 26.0 | 68.0 | -42.0 | 1 | 22 | 0.0000 |
+| Fool (report only) | Machine B | B1 | I vs P | 50 | 44.0 | 68.0 | -24.0 | 3 | 15 | 0.0075 |
+| Fool (report only) | Machine B | B3a | V vs P | 50 | 0.0 | 2.0 | -2.0 | 0 | 1 | 1.0000 |
+| Fool (report only) | Machine B | B3a | I vs P | 50 | 2.0 | 2.0 | +0.0 | 1 | 1 | 1.0000 |
+| Fool (report only) | Machine B | WIN | V vs P | 50 | 0.0 | 0.0 | +0.0 | 0 | 0 | 1.0000 |
+| Fool (report only) | Machine B | WIN | I vs P | 50 | 0.0 | 0.0 | +0.0 | 0 | 0 | 1.0000 |
 
 ## scorer use by decision kind (scorer steps / fallback-to-policy steps; all heroes)
 

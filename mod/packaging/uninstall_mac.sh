@@ -4,4 +4,4 @@
 set -eu
 APP="${1:-${STS2_APP:-$HOME/Library/Application Support/Steam/steamapps/common/Slay the Spire 2/SlayTheSpire2.app}}"
 DST="$APP/Contents/MacOS/mods/SpireAdvisor"
-if [ -d "$DST" ]; then rm -rf -- "$DST"; echo "已删除 $DST"; else echo "未安装: $DST"; fi
+if [ -d "$DST" ]; then rm -rf -- "$DST"; echo "Removed $DST"; else echo "Not installed: $DST"; fi

@@ -75,7 +75,7 @@ public sealed class Templates
     /// <summary>
     /// A power's printed variables. Its <c>{Amount}</c> placeholder is the power's Amount. When the icon's number already
     /// is the Amount (StackType Counter and DisplayAmount not overridden: POWERS.amount) the placeholder is redundant and
-    /// dropped (schema 5.5 "Amount 不重复输出"); otherwise - DisplayAmount overridden (SlothPower shows the cards played,
+    /// dropped (schema 5.5 "Amount not output twice"); otherwise - DisplayAmount overridden (SlothPower shows the cards played,
     /// its tooltip "You cannot play more than {Amount} cards" the limit; 16 such powers in v0.113) or a non-Counter
     /// power - the tooltip is the only place the Amount is shown, so it is kept and the encoder writes it as a VARS row
     /// named "Amount" (errata E-34).

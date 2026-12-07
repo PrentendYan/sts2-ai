@@ -1,327 +1,327 @@
-# t7q 打分器臂诊断 (t7diag, 只读分析, 11-20)
+# t7q scorer-arm diagnostics (t7diag, read-only analysis, 11-20)
 
-数据: 训练机 A / 训练机 B 的 out/t7q/{P,Q2,Q2r} 原地只读 (未拷贝, 未改任何文件), 两台各 1 个 nice 19 单进程, 各约 16 秒; 机器上算聚合, 只回传计数 (diag_<机>.json, 约 0.7 MB)。脚本: Mac [运维脚本已删] (t7diag.py 机器端, t7report.py 合并出表), 机器端副本 [远程路径略] 600 局, 异常 0。
-口径: 决策记录只含七个记录类别 (强制单选步、战斗内、未记录的 card_select 不在内)。打分器分数取决策记录 scorer 字段 (每个候选 score), 策略网络概率取 probs, policy_pick 为策略网络首选。
+Data: out/t7q/{P,Q2,Q2r} on training machines A / B, read in place (no copies, no files modified); one nice 19 single process per machine, about 16 s each; aggregation computed on the machines, only counts returned (diag_<machine>.json, about 0.7 MB). Scripts: t7diag.py (machine side) and t7report.py (merge and tables); machine-side copy at [remote path omitted]. 600 games, 0 errors.
+Scope: decision records cover only the seven logged categories (forced single-choice steps, in-combat steps, and unlogged card_select are excluded). Scorer scores come from the decision record scorer field (one score per candidate), policy probabilities from probs; policy_pick is the policy's top choice.
 
-## 6. 结论 (按证据强弱; 事实 / 推断分开)
+## 6. Conclusions (ordered by strength of evidence; facts / inferences separated)
 
-| # | 原因 | 证据 (数字) | 性质 |
+| # | Cause | Evidence (numbers) | Type |
 |---|---|---|---|
-| 1 | 事件 Abyssal Baths 死循环: 打分器先选 Immerse, 之后每屏都选 Linger, 从不选 Exit Baths, 直到扣血致死 | 打分器臂 76 局非战斗死中 75 局死在这里 (Q2 38 / Q2r 37), 全部在一幕。进入 Baths 44 / 44 次, Linger 386 / 367 次, Exit 0 次, 进入后死亡 86.4% / 84.1%; P 进入 40 次 40 次 Abstain, 0 死。死前那一步 Linger 分数比 Exit 高 +0.006..+0.023 (38/38, 37/37 全部更高); 同一步策略网络给 Exit 的概率中位 0.999, 策略网络首选 Exit 33/38、32/37。死前血量中位 5 (1-13), 都 <= 该次 Linger 的 Damage (中位 13)。同种子 P 臂: 31 / 30 局过了一幕 Boss, 25 / 25 局过二幕 Boss, 2 / 2 局通关 | 事实 |
-| 1' | 对总差距的份额 | Q2r vs P: 一幕 Boss 分歧 c = 78 对中 30 对是 Baths 死; 二幕 Boss c = 129 对中 25 对; Q2r 二幕 Boss 净差 30 对 (129 - 99)。Q2 二幕 Boss c = 173 对中 25 对 | 事实; "去掉 Baths 后 Q2r 的一 / 二幕 Boss 率接近 P" 是推断 (这些局若不死后续表现未知) |
-| 1'' | 为什么打分器不知道会死 | 两个选项的 vars 完全相同 (MaxHp / Damage / Heal 是事件级变量, Linger 与 Exit 带同一组数), 打分器只能靠选项标题区分; 分数随血量下降而下降, 但 Linger 始终高于 Exit | 事实: vars 相同、分数排序; 推断: 打分器没学到 "Linger 是重复扣血", 训练数据里死在 Baths 循环的样本可能极少 (未查训练集, UNKNOWN) |
-| 2 | 篝火交给打分器 (只 Q2) 有害 | Q2 回血 92.3% (满血 93.0%, P 29.9%); 锻造 5.8% vs P 25-63%。二幕 Boss 前已升级 2.0 张 (P 4.3, Q2r 3.8)。Q2r vs Q2 同种子 (只差篝火一类): 一幕 Boss b/c 33/10 p = 0.0006, 二幕 Boss 84/25 p < 0.0001, 三幕首 Boss 58/23 p = 0.0001, 通关 16/9 p = 0.23 | 事实 (这是本测试里唯一的单类别拆臂对比) |
-| 3 | 走图: 打分器更爱精英, 少走普通战 / 商店 / 篝火 | 精英可选时选它 45.8% / 43.9% (P 20.3%); 商店可选时 72.9% / 70.7% (P 96.5%); 篝火可选时 83.7% / 84.2% (P 97.5%)。每局普通战 8.95 / 9.51 (P 12.26), 精英战 3.68 / 3.87 (P 3.65)。到二幕 Boss 时牌组 24.9 / 24.3 张 (P 27.3), 三幕 Boss 进场血量比 0.80 / 0.89 (P 0.92)。分歧对 Q2r_b1 里 Q2r 一幕普通战 3.1 vs P 5.3 | 事实; "少打普通战 -> 少拿卡 -> 牌组弱 -> 输" 是推断 (未逐类拆臂) |
-| 4 | 选牌: 跳过多, 偏稀有 | 跳过率 23.3% / 25.2% (P 15.2%), 二幕 25.6% / 28.7% (P 17.4%), Defect 36.5% / 37.5% (P 12.0%)。所选牌普通 47% (P 60%), 罕见 38% (P 30%), 稀有 15% (P 10%)。选牌屏总数 8866 / 9455 (P 11053, 另含少走普通战的影响) | 事实; 有害程度推断 |
-| 5 | 商店: 买药水少一半, 花钱少, 改买删牌 | 买药水 277 / 307 (P 606); 每局花费 376 / 409 金币 (P 426); 删牌购买 107 / 124 (P 0); 进 Boss 时药水 1.4-1.6 (P 1.7)。三幕 Boss 前金币 180 / 183 (P 166, 钱没花完) | 事实; 有害程度推断 |
-| 6 | 其他事件: 选项几乎固定, 更常选扣血项 | 选扣血项占比 36.5% / 35.9% (P 28.6%)。例: Self-Help Book 100% Read the Back (P 62%), Brain Leech 100% Rip the Leech Off (P 80%), Room Full of Cheese Gorge 89% / 88% (P 46%), Sunken Statue 下水 94% (P 51%), Slippery Bridge Overcome 95% / 85% (P 60%) | 事实; 好坏 UNKNOWN |
-| 7 | 打分器与策略网络分歧面极大 | 打分器所选 = 策略网络首选 只有约 50% (Q2 全部类别); 不一致时策略网络给打分器所选项的概率 < 0.01 的占 69% (选牌) / 85% (商店) / 96% (删牌) / 42% (走图) | 事实 |
+| 1 | Abyssal Baths event infinite loop: scorer first picks Immerse, then picks Linger on every screen, never Exit Baths, until HP loss kills it | 75 of 76 non-combat deaths in the scorer arms happen here (Q2 38 / Q2r 37), all in Act 1. Baths entered 44 / 44 times, Linger 386 / 367 times, Exit 0 times, death after entry 86.4% / 84.1%; P entered 40 times, Abstain 40 times, 0 deaths. At the final step Linger scores higher than Exit by +0.006..+0.023 (38/38, 37/37 all higher); at the same step the policy's Exit probability has median 0.999, policy top choice is Exit in 33/38, 32/37. HP before death median 5 (1-13), always <= that Linger's Damage (median 13). Same-seed P arm: 31 / 30 games beat the Act 1 boss, 25 / 25 beat the Act 2 boss, 2 / 2 wins | Fact |
+| 1' | Share of the total gap | Q2r vs P: Act 1 boss discordant c = 78 pairs, 30 of them Baths deaths; Act 2 boss c = 129 pairs, 25 of them; Q2r Act 2 boss net gap 30 pairs (129 - 99). Q2 Act 2 boss c = 173 pairs, 25 of them | Fact; "without Baths, Q2r's Act 1 / Act 2 boss rates would be close to P" is an inference (later performance of these games had they survived is unknown) |
+| 1'' | Why the scorer does not know it will die | Both options have identical vars (MaxHp / Damage / Heal are event-level variables; Linger and Exit carry the same set), so the scorer can only distinguish them by option title; scores drop as HP drops, but Linger stays above Exit | Fact: identical vars, score ordering; inference: the scorer did not learn that "Linger is repeated HP loss", and training data likely has very few samples dying in the Baths loop (training set not checked, UNKNOWN) |
+| 2 | Handing rest sites to the scorer (Q2 only) is harmful | Q2 heals 92.3% (at full HP 93.0%, P 29.9%); smiths 5.8% vs P 25-63%. Upgraded cards before Act 2 boss 2.0 (P 4.3, Q2r 3.8). Q2r vs Q2 same seeds (differ only in rest site category): Act 1 boss b/c 33/10 p = 0.0006, Act 2 boss 84/25 p < 0.0001, Act 3 first boss 58/23 p = 0.0001, win 16/9 p = 0.23 | Fact (the only single-category split-arm comparison in this test) |
+| 3 | Map path: scorer prefers elites, takes fewer monster fights / shops / rest sites | Picks elite when available 45.8% / 43.9% (P 20.3%); shop when available 72.9% / 70.7% (P 96.5%); rest site when available 83.7% / 84.2% (P 97.5%). Monster fights per game 8.95 / 9.51 (P 12.26), elite fights 3.68 / 3.87 (P 3.65). Deck at Act 2 boss 24.9 / 24.3 cards (P 27.3), HP ratio entering Act 3 boss 0.80 / 0.89 (P 0.92). In discordant pairs Q2r_b1, Q2r Act 1 monster fights 3.1 vs P 5.3 | Fact; "fewer monster fights -> fewer cards -> weaker deck -> loss" is an inference (no per-category split arm) |
+| 4 | Card reward: skips more, favors rarity | Skip rate 23.3% / 25.2% (P 15.2%), Act 2 25.6% / 28.7% (P 17.4%), Defect 36.5% / 37.5% (P 12.0%). Picked cards common 47% (P 60%), uncommon 38% (P 30%), rare 15% (P 10%). Total card reward screens 8866 / 9455 (P 11053, also affected by fewer monster fights) | Fact; degree of harm inferred |
+| 5 | Shop: buys half as many potions, spends less, buys card removal instead | Potions bought 277 / 307 (P 606); gold spent per game 376 / 409 (P 426); card removal purchases 107 / 124 (P 0); potions entering boss 1.4-1.6 (P 1.7). Gold before Act 3 boss 180 / 183 (P 166, gold left unspent) | Fact; degree of harm inferred |
+| 6 | Other events: options nearly fixed, HP-loss options chosen more often | HP-loss option share 36.5% / 35.9% (P 28.6%). Examples: Self-Help Book 100% Read the Back (P 62%), Brain Leech 100% Rip the Leech Off (P 80%), Room Full of Cheese Gorge 89% / 88% (P 46%), Sunken Statue dive 94% (P 51%), Slippery Bridge Overcome 95% / 85% (P 60%) | Fact; good or bad UNKNOWN |
+| 7 | Scorer and policy disagree on a very large surface | Scorer pick = policy top choice only about 50% (Q2, all categories); when they disagree, the policy's probability for the scorer's pick is < 0.01 in 69% (card reward) / 85% (shop) / 96% (card removal) / 42% (map path) | Fact |
 
-### 各类别 有害 / 无害 / 有益 (除篝火外都是推断, 本测试没有逐类拆臂)
-| 类别 | 判断 | 依据 |
+### Harmful / harmless / beneficial by category (all inferred except rest site; this test has no per-category split arms)
+| Category | Judgment | Basis |
 |---|---|---|
-| 篝火 | 有害 (有拆臂证据) | 第 2 条, Q2r vs Q2 二幕 Boss 84/25 |
-| 事件 | 有害 (推断, 证据强) | Abyssal Baths 一项就造成 75 局一幕死亡; 其余事件影响 UNKNOWN |
-| 走图 | 可能有害 (推断) | 精英多 / 普通战少 / 商店篝火少, 牌组和进 Boss 血量都更差 |
-| 选牌 | 可能有害 (推断) | 跳过率 +8-10 点, 二幕牌组少 2-3 张; 与走图效应混在一起分不开 |
-| 商店 | 可能轻度有害 (推断) | 药水少一半, 钱花不完 |
-| 删牌 | 量太小, 无法判断 | 每局 0.24-0.28 次; 与策略网络一致率约 10% |
-| 遗物 | 无明显有害证据 (推断) | 遗物数与 P 接近 (二幕 Boss 前 10.9 / 10.8 vs 11.1); 大分差时与策略网络一致率 77-82%, 七类里最高 |
-| 有益 | 本数据里没有找到任何类别的有益证据 | - |
+| Rest site | Harmful (split-arm evidence) | Item 2, Q2r vs Q2 Act 2 boss 84/25 |
+| Event | Harmful (inferred, strong evidence) | Abyssal Baths alone causes 75 Act 1 deaths; effect of other events UNKNOWN |
+| Map path | Possibly harmful (inferred) | More elites / fewer monster fights / fewer shops and rest sites; both deck and HP entering boss are worse |
+| Card reward | Possibly harmful (inferred) | Skip rate +8-10 points, Act 2 deck 2-3 cards smaller; confounded with map path effect |
+| Shop | Possibly mildly harmful (inferred) | Half as many potions, gold left unspent |
+| Card removal | Too few samples to judge | 0.24-0.28 per game; about 10% agreement with policy |
+| Relic | No clear evidence of harm (inferred) | Relic count close to P (before Act 2 boss 10.9 / 10.8 vs 11.1); at large score gaps 77-82% agreement with policy, highest of the seven categories |
+| Beneficial | No evidence of benefit found for any category in this data | - |
 
-### 对 "只在分差大时覆盖策略网络" 的数据 (第 5 节)
-- 分差 (合并相同候选后首选 - 次选) 很小: Q2 全部类别中位 0.0056, P90 0.020; 分差 < 0.005 占 45.9% (Q2r 48.8%), < 0.001 占 13.2%。分数本身量级 0.2-0.6。
-- 分差越大与策略网络越一致: Q2 全部类别 < 0.001 时一致 40.4%, 0.02-0.05 时 67.1%, >= 0.05 时 64.2%; 即大分差决策里仍有约 1/3 与策略网络相反。
-- Baths 死前那一步分差 0.006-0.023: 阈值 0.005 挡不住; 阈值 0.025 能挡住全部, 但 Q2 只有约 9.9% 的决策分差 >= 0.02 (2841 / 28781)。阈值方案在这里能保留多少收益 UNKNOWN (需要实验, 本任务不提出)。
+### Data on "override the policy only when the score gap is large" (section 5)
+- Score gaps (top - second after merging identical candidates) are small: Q2 all categories median 0.0056, P90 0.020; gap < 0.005 in 45.9% (Q2r 48.8%), < 0.001 in 13.2%. Scores themselves are on the order of 0.2-0.6.
+- Larger gap means more agreement with the policy: Q2 all categories 40.4% agreement at < 0.001, 67.1% at 0.02-0.05, 64.2% at >= 0.05; i.e. about 1/3 of large-gap decisions still contradict the policy.
+- Gap at the final Baths step 0.006-0.023: a 0.005 threshold would not block it; a 0.025 threshold blocks all of them, but only about 9.9% of Q2 decisions have gap >= 0.02 (2841 / 28781). How much benefit a threshold scheme retains here is UNKNOWN (needs an experiment; not proposed in this task).
 
-### 铁甲 (第 4 节摘要)
-- 过一幕 Boss 96 -> 73 / 76, 二幕 81 -> 49 / 58, 通关 15 -> 2 / 5。一幕降的 23 / 20 局里 8 / 8 局是 Baths 死。
-- 铁甲在 P 下最依赖多打仗多拿牌: P 铁甲每局普通战 13.6 (打分器臂 8.7 / 9.2), 商店花费 527 金币 (379 / 407), 跳过率 12.9% (25.3% / 27.7%), 所选技能牌 26.9% (17.7% / 19.0%)。推断: 铁甲掉得最多是 Baths + 少打普通战 + 牌组技能 (防御) 偏少叠加; Q2 铁甲篝火回血 85% (满血 85%) 使升级数更低 (二幕 Boss 前 2.0 vs P 5.4)。
+### Ironclad (summary of section 4)
+- Beat Act 1 boss 96 -> 73 / 76, Act 2 81 -> 49 / 58, win 15 -> 2 / 5. Of the 23 / 20 games lost in Act 1, 8 / 8 are Baths deaths.
+- Under P, Ironclad relies most on more fights and more cards: P Ironclad monster fights per game 13.6 (scorer arms 8.7 / 9.2), shop spend 527 gold (379 / 407), skip rate 12.9% (25.3% / 27.7%), skill share of picked cards 26.9% (17.7% / 19.0%). Inference: Ironclad drops the most due to Baths + fewer monster fights + too few skill (defense) cards combined; Q2 Ironclad heals at rest sites 85% (at full HP 85%), lowering upgrades (before Act 2 boss 2.0 vs P 5.4).
 
-### 已知局限
-- 打 Boss 前状态取该幕最后一条非 Boss 房间决策的 visible (该决策做出前), 最后一次锻造 / 购买可能未计入; 进 Boss 血量取 fights.hp_in (准确)。
-- path 里没有 Treasure 类型 (类型集合: Boss / Elite / Event / Map / Monster / RestSite / Shop), 宝箱房记成什么 UNKNOWN, 节点表不报宝箱。
-- P 臂删牌决策 0 次 (商店里没选过 card_removal, 也没有 event_deck_shrink 记录)。
-- P 臂唯一非战斗死 (t7q_0000232 Necrobinder, 三幕 12 层) 最后记录是选牌 (hp 1/72), 死因 UNKNOWN。Q2 另一例: Hungry for Mushrooms 在 hp 7 时选 Fragrant Mushroom (HpLoss 15), 策略网络首选 Big Mushroom (p 0.92)。
+### Known limitations
+- Pre-boss state is taken from the visible state of the act's last non-boss-room decision (before that decision), so the last smith / purchase may be missing; HP entering boss comes from fights.hp_in (accurate).
+- path has no Treasure type (type set: Boss / Elite / Event / Map / Monster / RestSite / Shop); how treasure rooms are recorded is UNKNOWN, so the node table does not report treasure.
+- P arm has 0 card removal decisions (never chose card_removal in shops, no event_deck_shrink records).
+- P arm's only non-combat death (t7q_0000232 Necrobinder, Act 3 floor 12) last record is a card reward (hp 1/72), cause of death UNKNOWN. Another Q2 case: Hungry for Mushrooms at hp 7 chose Fragrant Mushroom (HpLoss 15); policy top choice was Big Mushroom (p 0.92).
 
-## 1. 非战斗死亡 (end_kind = death_noncombat)
+## 1. Non-combat deaths (end_kind = death_noncombat)
 
-### 1a 死亡时最后一条决策 (臂 / 类别 / 事件 / 所选项)
+### 1a Last decision at death (arm / category / event / chosen option)
 
-| 臂 | 类别 | 来源 | 事件 | 所选项 | 局数 |
+| Arm | Category | Source | Event | Chosen option | Games |
 |---|---|---|---|---|---|
 | Q2 | event | event | Abyssal Baths | Linger | 38 |
 | Q2r | event | event | Abyssal Baths | Linger | 37 |
 | P | card_reward | reward | None | Invoke | 1 |
 | Q2 | event | event | Hungry for Mushrooms | Fragrant Mushroom | 1 |
 
-### 1b Abyssal Baths 死亡局明细 (死前 = 最后一次选 Linger 前的血量)
+### 1b Abyssal Baths death details (before death = HP before the last Linger pick)
 
-- Q2: 38 局; 幕 {1: 38}; 层 {3: 14, 4: 1, 5: 3, 6: 2, 7: 2, 8: 3, 9: 1, 11: 1, 12: 3, 13: 2, 14: 4, 15: 2}; 英雄 {'Necrobinder': 6, 'Defect': 10, 'Ironclad': 8, 'Silent': 3, 'Regent': 5, 'Fool': 6}
-  - 最后一次 Linger 前血量: 中位 5.5, 范围 1-13; 该次 Linger 伤害 (Damage) 中位 13.0; 即血量 <= 伤害的局 38/38
-  - 死前那一步打分器分数 Linger - Exit: 中位 +0.0127, 范围 +0.0060..+0.0231 (全部 > 0 的局 38/38)
-  - 同一步策略网络给 Exit 的概率: 中位 0.9997, 最小 0.0510; 策略网络首选 Exit 的局 33/38
-  - 记录尾部 (最多 6 条) 里连续 Abyssal Baths 决策条数分布: {6: 38} (6 = 尾部全是 Baths, 实际可能更多)
-  - 同种子 P 臂: 过二幕 Boss {'True': 25, 'False': 13}; P 结局 {'death_combat/a3': 23, 'death_combat/a1': 7, 'death_combat/a2': 6, 'victory/a3': 2}
-- Q2r: 37 局; 幕 {1: 37}; 层 {3: 14, 4: 1, 5: 3, 6: 2, 7: 2, 8: 3, 9: 1, 11: 2, 12: 2, 13: 2, 14: 4, 15: 1}; 英雄 {'Necrobinder': 6, 'Defect': 10, 'Ironclad': 8, 'Silent': 3, 'Regent': 5, 'Fool': 5}
-  - 最后一次 Linger 前血量: 中位 5, 范围 1-11; 该次 Linger 伤害 (Damage) 中位 13; 即血量 <= 伤害的局 37/37
-  - 死前那一步打分器分数 Linger - Exit: 中位 +0.0115, 范围 +0.0060..+0.0231 (全部 > 0 的局 37/37)
-  - 同一步策略网络给 Exit 的概率: 中位 0.9991, 最小 0.0510; 策略网络首选 Exit 的局 32/37
-  - 记录尾部 (最多 6 条) 里连续 Abyssal Baths 决策条数分布: {6: 37} (6 = 尾部全是 Baths, 实际可能更多)
-  - 同种子 P 臂: 过二幕 Boss {'True': 25, 'False': 12}; P 结局 {'death_combat/a3': 23, 'death_combat/a1': 7, 'death_combat/a2': 5, 'victory/a3': 2}
+- Q2: 38 games; act {1: 38}; floor {3: 14, 4: 1, 5: 3, 6: 2, 7: 2, 8: 3, 9: 1, 11: 1, 12: 3, 13: 2, 14: 4, 15: 2}; hero {'Necrobinder': 6, 'Defect': 10, 'Ironclad': 8, 'Silent': 3, 'Regent': 5, 'Fool': 6}
+  - HP before last Linger: median 5.5, range 1-13; that Linger's Damage median 13.0; games with HP <= Damage 38/38
+  - Scorer score Linger - Exit at the final step: median +0.0127, range +0.0060..+0.0231 (games with > 0: 38/38)
+  - Policy probability of Exit at the same step: median 0.9997, min 0.0510; games where policy top choice is Exit 33/38
+  - Distribution of consecutive Abyssal Baths decisions in the record tail (up to 6): {6: 38} (6 = entire tail is Baths; actual count may be higher)
+  - Same-seed P arm: beat Act 2 boss {'True': 25, 'False': 13}; P outcomes {'death_combat/a3': 23, 'death_combat/a1': 7, 'death_combat/a2': 6, 'victory/a3': 2}
+- Q2r: 37 games; act {1: 37}; floor {3: 14, 4: 1, 5: 3, 6: 2, 7: 2, 8: 3, 9: 1, 11: 2, 12: 2, 13: 2, 14: 4, 15: 1}; hero {'Necrobinder': 6, 'Defect': 10, 'Ironclad': 8, 'Silent': 3, 'Regent': 5, 'Fool': 5}
+  - HP before last Linger: median 5, range 1-11; that Linger's Damage median 13; games with HP <= Damage 37/37
+  - Scorer score Linger - Exit at the final step: median +0.0115, range +0.0060..+0.0231 (games with > 0: 37/37)
+  - Policy probability of Exit at the same step: median 0.9991, min 0.0510; games where policy top choice is Exit 32/37
+  - Distribution of consecutive Abyssal Baths decisions in the record tail (up to 6): {6: 37} (6 = entire tail is Baths; actual count may be higher)
+  - Same-seed P arm: beat Act 2 boss {'True': 25, 'False': 12}; P outcomes {'death_combat/a3': 23, 'death_combat/a1': 7, 'death_combat/a2': 5, 'victory/a3': 2}
 
-示例 (Q2 t7q_0000004_Necrobinder_A10): 
-- 幕 1 层 9 event/event Abyssal Baths hp 51/76 选 0 (策略首选 1) 候选 ['Linger {"MaxHp": 2, "Damage": 8, "Heal": 10}', 'Exit Baths {"MaxHp": 2, "Damage": 8, "Heal": 10}'] 策略概率 [0.0, 1.0] 分数 [0.23583, 0.22959]
-- 幕 1 层 9 event/event Abyssal Baths hp 45/78 选 0 (策略首选 1) 候选 ['Linger {"MaxHp": 2, "Damage": 9, "Heal": 10}', 'Exit Baths {"MaxHp": 2, "Damage": 9, "Heal": 10}'] 策略概率 [0.0, 1.0] 分数 [0.22768, 0.22148]
-- 幕 1 层 9 event/event Abyssal Baths hp 38/80 选 0 (策略首选 1) 候选 ['Linger {"MaxHp": 2, "Damage": 10, "Heal": 10}', 'Exit Baths {"MaxHp": 2, "Damage": 10, "Heal": 10}'] 策略概率 [0.0, 1.0] 分数 [0.2183, 0.21211]
-- 幕 1 层 9 event/event Abyssal Baths hp 30/82 选 0 (策略首选 1) 候选 ['Linger {"MaxHp": 2, "Damage": 11, "Heal": 10}', 'Exit Baths {"MaxHp": 2, "Damage": 11, "Heal": 10}'] 策略概率 [0.0, 1.0] 分数 [0.20775, 0.20165]
-- 幕 1 层 9 event/event Abyssal Baths hp 21/84 选 0 (策略首选 1) 候选 ['Linger {"MaxHp": 2, "Damage": 12, "Heal": 10}', 'Exit Baths {"MaxHp": 2, "Damage": 12, "Heal": 10}'] 策略概率 [0.0, 1.0] 分数 [0.19599, 0.18998]
-- 幕 1 层 9 event/event Abyssal Baths hp 11/86 选 0 (策略首选 1) 候选 ['Linger {"MaxHp": 2, "Damage": 13, "Heal": 10}', 'Exit Baths {"MaxHp": 2, "Damage": 13, "Heal": 10}'] 策略概率 [0.00085, 0.99915] 分数 [0.18317, 0.17721]
+Example (Q2 t7q_0000004_Necrobinder_A10): 
+- act 1 floor 9 event/event Abyssal Baths hp 51/76 pick 0 (policy top 1) candidates ['Linger {"MaxHp": 2, "Damage": 8, "Heal": 10}', 'Exit Baths {"MaxHp": 2, "Damage": 8, "Heal": 10}'] policy probs [0.0, 1.0] scores [0.23583, 0.22959]
+- act 1 floor 9 event/event Abyssal Baths hp 45/78 pick 0 (policy top 1) candidates ['Linger {"MaxHp": 2, "Damage": 9, "Heal": 10}', 'Exit Baths {"MaxHp": 2, "Damage": 9, "Heal": 10}'] policy probs [0.0, 1.0] scores [0.22768, 0.22148]
+- act 1 floor 9 event/event Abyssal Baths hp 38/80 pick 0 (policy top 1) candidates ['Linger {"MaxHp": 2, "Damage": 10, "Heal": 10}', 'Exit Baths {"MaxHp": 2, "Damage": 10, "Heal": 10}'] policy probs [0.0, 1.0] scores [0.2183, 0.21211]
+- act 1 floor 9 event/event Abyssal Baths hp 30/82 pick 0 (policy top 1) candidates ['Linger {"MaxHp": 2, "Damage": 11, "Heal": 10}', 'Exit Baths {"MaxHp": 2, "Damage": 11, "Heal": 10}'] policy probs [0.0, 1.0] scores [0.20775, 0.20165]
+- act 1 floor 9 event/event Abyssal Baths hp 21/84 pick 0 (policy top 1) candidates ['Linger {"MaxHp": 2, "Damage": 12, "Heal": 10}', 'Exit Baths {"MaxHp": 2, "Damage": 12, "Heal": 10}'] policy probs [0.0, 1.0] scores [0.19599, 0.18998]
+- act 1 floor 9 event/event Abyssal Baths hp 11/86 pick 0 (policy top 1) candidates ['Linger {"MaxHp": 2, "Damage": 13, "Heal": 10}', 'Exit Baths {"MaxHp": 2, "Damage": 13, "Heal": 10}'] policy probs [0.00085, 0.99915] scores [0.18317, 0.17721]
 
-其他: P t7q_0000232_Necrobinder_A10 Necrobinder 幕3 层12 room=Monster lc=Mecha Knight
-  - 幕 3 层 9 rest/rest_site None hp 59/72 选 0 (策略首选 0) 候选 ['HealRestSiteOption', 'SmithRestSiteOption', 'LiftRestSiteOption'] 策略概率 [0.99947, 0.0005, 4e-05] 分数 []
-  - 幕 3 层 10 card_reward/reward None hp 46/72 选 0 (策略首选 0) 候选 ['Grave Warden', 'No Escape', 'Pull Aggro', 'skip'] 策略概率 [0.48031, 2e-05, 0.14025, 0.37942] 分数 []
-  - 幕 3 层 11 card_reward/reward None hp 1/72 选 2 (策略首选 2) 候选 ['Parse', 'Delay', 'Invoke', 'skip'] 策略概率 [0.03642, 0.25692, 0.60408, 0.10259] 分数 []
-其他: Q2 t7q_0000137_Fool_A10 Fool 幕3 层13 room=Event lc=Mecha Knight
-  - 幕 3 层 11 event/event_card_select None hp 59/94 选 23 (策略首选 23) 候选 ['cards', 'cards', 'cards', 'cards', 'cards', 'cards', 'cards', 'cards'] 策略概率 [2e-05, 6e-05, 0.0001, 0.00085, 2e-05, 0.0003, 0.0, 0.00046] 分数 [0.59017, 0.59017, 0.59017, 0.58872, 0.5888, 0.59146, 0.59306, 0.59146]
-  - 幕 3 层 12 card_reward/reward None hp 7/94 选 1 (策略首选 1) 候选 ['RUMMAGE.title', 'WAH_CHO.title', 'BOW_SMACK.title', 'skip'] 策略概率 [0.01512, 0.93388, 0.00031, 0.05069] 分数 [0.54287, 0.54678, 0.54497, 0.54459]
-  - 幕 3 层 13 event/event Hungry for Mushrooms hp 7/94 选 1 (策略首选 0) 候选 ['Big Mushroom {"MaxHp": 20, "Cards": 2}', 'Fragrant Mushroom {"HpLoss": 15, "Cards": 2}'] 策略概率 [0.9161, 0.0839] 分数 [0.54514, 0.54591]
+Other: P t7q_0000232_Necrobinder_A10 Necrobinder A3 floor 12 room=Monster lc=Mecha Knight
+  - act 3 floor 9 rest/rest_site None hp 59/72 pick 0 (policy top 0) candidates ['HealRestSiteOption', 'SmithRestSiteOption', 'LiftRestSiteOption'] policy probs [0.99947, 0.0005, 4e-05] scores []
+  - act 3 floor 10 card_reward/reward None hp 46/72 pick 0 (policy top 0) candidates ['Grave Warden', 'No Escape', 'Pull Aggro', 'skip'] policy probs [0.48031, 2e-05, 0.14025, 0.37942] scores []
+  - act 3 floor 11 card_reward/reward None hp 1/72 pick 2 (policy top 2) candidates ['Parse', 'Delay', 'Invoke', 'skip'] policy probs [0.03642, 0.25692, 0.60408, 0.10259] scores []
+Other: Q2 t7q_0000137_Fool_A10 Fool A3 floor 13 room=Event lc=Mecha Knight
+  - act 3 floor 11 event/event_card_select None hp 59/94 pick 23 (policy top 23) candidates ['cards', 'cards', 'cards', 'cards', 'cards', 'cards', 'cards', 'cards'] policy probs [2e-05, 6e-05, 0.0001, 0.00085, 2e-05, 0.0003, 0.0, 0.00046] scores [0.59017, 0.59017, 0.59017, 0.58872, 0.5888, 0.59146, 0.59306, 0.59146]
+  - act 3 floor 12 card_reward/reward None hp 7/94 pick 1 (policy top 1) candidates ['RUMMAGE.title', 'WAH_CHO.title', 'BOW_SMACK.title', 'skip'] policy probs [0.01512, 0.93388, 0.00031, 0.05069] scores [0.54287, 0.54678, 0.54497, 0.54459]
+  - act 3 floor 13 event/event Hungry for Mushrooms hp 7/94 pick 1 (policy top 0) candidates ['Big Mushroom {"MaxHp": 20, "Cards": 2}', 'Fragrant Mushroom {"HpLoss": 15, "Cards": 2}'] policy probs [0.9161, 0.0839] scores [0.54514, 0.54591]
 
-### 1c 三臂在 Abyssal Baths 的选择 (全部决策, 不只死亡局)
+### 1c Choices of the three arms in Abyssal Baths (all decisions, not only death games)
 
-| 臂 | 进入次数 (screen_step 0) | 决策条数 | 选 Linger | 选 Exit Baths | 其他选项 | 每次进入平均 Linger | 死在 Baths | 进入后死亡 % |
+| Arm | Entries (screen_step 0) | Decisions | Linger | Exit Baths | Other options | Avg Linger per entry | Died in Baths | Death after entry % |
 |---|---|---|---|---|---|---|---|---|
 | P | 40 | 40 | 0 | 0 | {'Abstain': 40} | 0.00 | 0 | 0.0 |
 | Q2 | 44 | 430 | 386 | 0 | {'Immerse': 38, 'Abstain': 6} | 8.77 | 38 | 86.4 |
 | Q2r | 44 | 411 | 367 | 0 | {'Immerse': 37, 'Abstain': 7} | 8.34 | 37 | 84.1 |
 
-## 0. 结局分布 (全部 600 局)
+## 0. Outcome distribution (all 600 games)
 
-| 臂 | 战斗死 一幕 | 战斗死 二幕 | 战斗死 三幕 | 非战斗死 一幕 | 非战斗死 二幕 | 非战斗死 三幕 | 通关 |
+| Arm | Combat death A1 | Combat death A2 | Combat death A3 | Non-combat death A1 | Non-combat death A2 | Non-combat death A3 | Win |
 |---|---|---|---|---|---|---|---|
 | P | 79 | 158 | 322 | 0 | 0 | 1 | 40 |
 | Q2 | 80 | 208 | 255 | 38 | 0 | 1 | 18 |
 | Q2r | 58 | 172 | 308 | 37 | 0 | 0 | 25 |
 
-## 2. 各幕打 Boss 前的状态 (均值)
+## 2. State before each act's boss (means)
 
-取值: 该幕最后一条非 Boss 房间决策的 visible (牌组 / 遗物 / 金币 / 药水 / 上限, 是该决策做出前的状态, 篝火锻造或最后一次购买可能未计入); 进 Boss 血量取 run 记录 fights 里该幕 Boss 战 hp_in; 节点数取该局最后一条决策的 path 中该幕房间类型 (问号房按实际结果记: Event / Monster / Treasure / Shop)。
+Source: visible state of the act's last non-boss-room decision (deck / relics / gold / potions / max HP, state before that decision; a rest site smith or the last purchase may be missing); HP entering boss from hp_in of the act's boss fight in the run record fights; node counts from room types of that act in the path of the game's last decision (unknown rooms recorded by actual result: Event / Monster / Treasure / Shop).
 
-### 2a 只看到达该幕 Boss 的局
+### 2a Only games that reached the act's boss
 
-| 指标 | 幕1 P | 幕1 Q2 | 幕1 Q2r | 幕2 P | 幕2 Q2 | 幕2 Q2r | 幕3 P | 幕3 Q2 | 幕3 Q2r |
+| Metric | A1 P | A1 Q2 | A1 Q2r | A2 P | A2 Q2 | A2 Q2r | A3 P | A3 Q2 | A3 Q2r |
 |---|---|---|---|---|---|---|---|---|---|
-| 局数 | 570 | 541 | 545 | 472 | 418 | 439 | 327 | 199 | 272 |
-| 牌组张数 | 19.8 | 18.6 | 18.4 | 27.3 | 24.9 | 24.3 | 34.8 | 35.3 | 35.0 |
-| 攻击 | 10.8 | 9.6 | 9.5 | 15.1 | 13.4 | 13.0 | 19.0 | 18.9 | 18.6 |
-| 技能 | 7.2 | 6.9 | 6.9 | 9.6 | 8.5 | 8.4 | 11.7 | 11.3 | 11.4 |
-| 能力 | 0.4 | 0.7 | 0.7 | 1.1 | 1.6 | 1.5 | 2.4 | 2.8 | 2.8 |
-| 诅咒 | 1.3 | 1.4 | 1.4 | 1.4 | 1.4 | 1.4 | 1.8 | 2.2 | 2.3 |
-| 状态 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
-| 已升级 | 1.8 | 0.9 | 2.0 | 4.3 | 2.0 | 3.8 | 7.3 | 5.2 | 7.8 |
-| 遗物 | 5.8 | 5.6 | 5.6 | 11.1 | 10.9 | 10.8 | 16.4 | 16.7 | 16.5 |
-| 金币 | 156.0 | 151.3 | 153.0 | 161.0 | 161.3 | 157.3 | 166.3 | 179.7 | 182.9 |
-| 进 Boss 血量 | 69.8 | 73.0 | 70.8 | 74.6 | 69.7 | 71.3 | 84.2 | 69.8 | 76.7 |
-| 进 Boss 血量/上限 | 0.89 | 0.94 | 0.91 | 0.92 | 0.86 | 0.89 | 0.92 | 0.80 | 0.89 |
-| 血量上限 | 77.8 | 77.4 | 77.1 | 81.2 | 80.8 | 80.0 | 91.0 | 86.3 | 85.4 |
-| 药水 | 1.7 | 1.6 | 1.6 | 1.7 | 1.4 | 1.5 | 1.8 | 1.6 | 1.6 |
-| 本幕精英战 | 1.6 | 1.7 | 1.7 | 1.5 | 1.8 | 1.8 | 1.2 | 1.4 | 1.5 |
-| 本幕普通战 | 5.5 | 4.7 | 4.7 | 4.7 | 3.8 | 3.8 | 4.6 | 3.4 | 3.5 |
-| 本幕精英格 | 1.6 | 1.7 | 1.7 | 1.5 | 1.8 | 1.8 | 1.2 | 1.4 | 1.5 |
-| 本幕篝火 | 3.0 | 3.7 | 3.7 | 3.0 | 3.5 | 3.5 | 2.6 | 3.2 | 3.2 |
-| 本幕商店 | 1.2 | 1.2 | 1.2 | 1.2 | 1.1 | 1.1 | 1.1 | 1.0 | 1.0 |
-| 本幕事件 | 3.5 | 3.5 | 3.5 | 3.4 | 3.6 | 3.6 | 3.3 | 3.7 | 3.5 |
+| Games | 570 | 541 | 545 | 472 | 418 | 439 | 327 | 199 | 272 |
+| Deck size | 19.8 | 18.6 | 18.4 | 27.3 | 24.9 | 24.3 | 34.8 | 35.3 | 35.0 |
+| Attack | 10.8 | 9.6 | 9.5 | 15.1 | 13.4 | 13.0 | 19.0 | 18.9 | 18.6 |
+| Skill | 7.2 | 6.9 | 6.9 | 9.6 | 8.5 | 8.4 | 11.7 | 11.3 | 11.4 |
+| Power | 0.4 | 0.7 | 0.7 | 1.1 | 1.6 | 1.5 | 2.4 | 2.8 | 2.8 |
+| Curse | 1.3 | 1.4 | 1.4 | 1.4 | 1.4 | 1.4 | 1.8 | 2.2 | 2.3 |
+| Status | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| Upgraded | 1.8 | 0.9 | 2.0 | 4.3 | 2.0 | 3.8 | 7.3 | 5.2 | 7.8 |
+| Relics | 5.8 | 5.6 | 5.6 | 11.1 | 10.9 | 10.8 | 16.4 | 16.7 | 16.5 |
+| Gold | 156.0 | 151.3 | 153.0 | 161.0 | 161.3 | 157.3 | 166.3 | 179.7 | 182.9 |
+| HP entering boss | 69.8 | 73.0 | 70.8 | 74.6 | 69.7 | 71.3 | 84.2 | 69.8 | 76.7 |
+| HP entering boss / max | 0.89 | 0.94 | 0.91 | 0.92 | 0.86 | 0.89 | 0.92 | 0.80 | 0.89 |
+| Max HP | 77.8 | 77.4 | 77.1 | 81.2 | 80.8 | 80.0 | 91.0 | 86.3 | 85.4 |
+| Potions | 1.7 | 1.6 | 1.6 | 1.7 | 1.4 | 1.5 | 1.8 | 1.6 | 1.6 |
+| Elite fights (act) | 1.6 | 1.7 | 1.7 | 1.5 | 1.8 | 1.8 | 1.2 | 1.4 | 1.5 |
+| Monster fights (act) | 5.5 | 4.7 | 4.7 | 4.7 | 3.8 | 3.8 | 4.6 | 3.4 | 3.5 |
+| Elite nodes (act) | 1.6 | 1.7 | 1.7 | 1.5 | 1.8 | 1.8 | 1.2 | 1.4 | 1.5 |
+| Rest sites (act) | 3.0 | 3.7 | 3.7 | 3.0 | 3.5 | 3.5 | 2.6 | 3.2 | 3.2 |
+| Shops (act) | 1.2 | 1.2 | 1.2 | 1.2 | 1.1 | 1.1 | 1.1 | 1.0 | 1.0 |
+| Events (act) | 3.5 | 3.5 | 3.5 | 3.4 | 3.6 | 3.6 | 3.3 | 3.7 | 3.5 |
 
-### 2b 进入该幕的全部局 (未到 Boss 的局取其死前最后状态, 只作参考)
+### 2b All games entering the act (games not reaching the boss use their last state before death; reference only)
 
-| 指标 | 幕1 P | 幕1 Q2 | 幕1 Q2r | 幕2 P | 幕2 Q2 | 幕2 Q2r | 幕3 P | 幕3 Q2 | 幕3 Q2r |
+| Metric | A1 P | A1 Q2 | A1 Q2r | A2 P | A2 Q2 | A2 Q2r | A3 P | A3 Q2 | A3 Q2r |
 |---|---|---|---|---|---|---|---|---|---|
-| 局数 | 600 | 600 | 600 | 521 | 482 | 505 | 363 | 274 | 333 |
-| 牌组张数 | 19.7 | 18.3 | 18.1 | 27.0 | 24.6 | 24.1 | 34.7 | 34.7 | 34.8 |
-| 攻击 | 10.7 | 9.4 | 9.3 | 15.0 | 13.1 | 12.9 | 18.9 | 18.5 | 18.4 |
-| 技能 | 7.2 | 6.8 | 6.8 | 9.5 | 8.5 | 8.3 | 11.6 | 11.3 | 11.3 |
-| 能力 | 0.4 | 0.7 | 0.7 | 1.1 | 1.6 | 1.5 | 2.3 | 2.7 | 2.7 |
-| 诅咒 | 1.4 | 1.4 | 1.4 | 1.4 | 1.4 | 1.4 | 1.8 | 2.2 | 2.3 |
-| 状态 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
-| 已升级 | 1.7 | 0.8 | 1.9 | 4.2 | 1.9 | 3.7 | 7.2 | 5.1 | 7.4 |
-| 遗物 | 5.7 | 5.3 | 5.3 | 10.9 | 10.6 | 10.6 | 16.1 | 16.0 | 15.9 |
-| 金币 | 162.0 | 152.6 | 154.4 | 167.5 | 170.6 | 165.1 | 175.8 | 193.3 | 191.2 |
-| 进 Boss 血量 | 69.8 | 73.0 | 70.8 | 74.6 | 69.7 | 71.3 | 84.2 | 69.8 | 76.7 |
-| 进 Boss 血量/上限 | 0.89 | 0.94 | 0.91 | 0.92 | 0.86 | 0.89 | 0.92 | 0.80 | 0.89 |
-| 血量上限 | 77.6 | 78.5 | 78.2 | 80.8 | 79.9 | 79.3 | 90.5 | 85.1 | 83.8 |
-| 药水 | 1.7 | 1.5 | 1.5 | 1.7 | 1.3 | 1.4 | 1.7 | 1.4 | 1.5 |
-| 本幕精英战 | 1.6 | 1.6 | 1.6 | 1.5 | 1.8 | 1.8 | 1.2 | 1.4 | 1.4 |
-| 本幕普通战 | 5.5 | 4.5 | 4.5 | 4.7 | 3.7 | 3.7 | 4.5 | 3.2 | 3.3 |
-| 本幕精英格 | 1.6 | 1.6 | 1.6 | 1.4 | 1.7 | 1.6 | 1.1 | 1.2 | 1.3 |
-| 本幕篝火 | 2.9 | 3.4 | 3.4 | 2.8 | 3.2 | 3.3 | 2.4 | 2.7 | 2.8 |
-| 本幕商店 | 1.1 | 1.1 | 1.1 | 1.1 | 1.0 | 1.0 | 1.0 | 0.9 | 0.9 |
-| 本幕事件 | 3.5 | 3.5 | 3.5 | 3.3 | 3.5 | 3.5 | 3.2 | 3.5 | 3.4 |
+| Games | 600 | 600 | 600 | 521 | 482 | 505 | 363 | 274 | 333 |
+| Deck size | 19.7 | 18.3 | 18.1 | 27.0 | 24.6 | 24.1 | 34.7 | 34.7 | 34.8 |
+| Attack | 10.7 | 9.4 | 9.3 | 15.0 | 13.1 | 12.9 | 18.9 | 18.5 | 18.4 |
+| Skill | 7.2 | 6.8 | 6.8 | 9.5 | 8.5 | 8.3 | 11.6 | 11.3 | 11.3 |
+| Power | 0.4 | 0.7 | 0.7 | 1.1 | 1.6 | 1.5 | 2.3 | 2.7 | 2.7 |
+| Curse | 1.4 | 1.4 | 1.4 | 1.4 | 1.4 | 1.4 | 1.8 | 2.2 | 2.3 |
+| Status | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| Upgraded | 1.7 | 0.8 | 1.9 | 4.2 | 1.9 | 3.7 | 7.2 | 5.1 | 7.4 |
+| Relics | 5.7 | 5.3 | 5.3 | 10.9 | 10.6 | 10.6 | 16.1 | 16.0 | 15.9 |
+| Gold | 162.0 | 152.6 | 154.4 | 167.5 | 170.6 | 165.1 | 175.8 | 193.3 | 191.2 |
+| HP entering boss | 69.8 | 73.0 | 70.8 | 74.6 | 69.7 | 71.3 | 84.2 | 69.8 | 76.7 |
+| HP entering boss / max | 0.89 | 0.94 | 0.91 | 0.92 | 0.86 | 0.89 | 0.92 | 0.80 | 0.89 |
+| Max HP | 77.6 | 78.5 | 78.2 | 80.8 | 79.9 | 79.3 | 90.5 | 85.1 | 83.8 |
+| Potions | 1.7 | 1.5 | 1.5 | 1.7 | 1.3 | 1.4 | 1.7 | 1.4 | 1.5 |
+| Elite fights (act) | 1.6 | 1.6 | 1.6 | 1.5 | 1.8 | 1.8 | 1.2 | 1.4 | 1.4 |
+| Monster fights (act) | 5.5 | 4.5 | 4.5 | 4.7 | 3.7 | 3.7 | 4.5 | 3.2 | 3.3 |
+| Elite nodes (act) | 1.6 | 1.6 | 1.6 | 1.4 | 1.7 | 1.6 | 1.1 | 1.2 | 1.3 |
+| Rest sites (act) | 2.9 | 3.4 | 3.4 | 2.8 | 3.2 | 3.3 | 2.4 | 2.7 | 2.8 |
+| Shops (act) | 1.1 | 1.1 | 1.1 | 1.1 | 1.0 | 1.0 | 1.0 | 0.9 | 0.9 |
+| Events (act) | 3.5 | 3.5 | 3.5 | 3.3 | 3.5 | 3.5 | 3.2 | 3.5 | 3.4 |
 
-### 2c 分歧对: P 过该幕 Boss 而打分器臂没过 (同种子)
+### 2c Discordant pairs: P beat the act's boss but the scorer arm did not (same seed)
 
-**Q2r_b2: P 过 2 幕 Boss 而 Q2r 没过, 129 对**; Q2r 结局: {'death_combat|a2': 77, 'death_combat|a1': 27, 'death_noncombat|a1': 25}
+**Q2r_b2: P beat Act 2 boss but Q2r did not, 129 pairs**; Q2r outcomes: {'death_combat|a2': 77, 'death_combat|a1': 27, 'death_noncombat|a1': 25}
 
-| 指标 | 幕1 P | 幕1 Q2r | 幕2 P | 幕2 Q2r |
+| Metric | A1 P | A1 Q2r | A2 P | A2 Q2r |
 |---|---|---|---|---|
-| 到达该幕 Boss 的局 | 129 | 97 | 129 | 46 |
-| 牌组张数 | 19.9 | 17.1 | 27.4 | 23.2 |
-| 攻击 | 10.7 | 8.8 | 14.9 | 12.8 |
-| 技能 | 7.3 | 6.2 | 9.7 | 7.4 |
-| 能力 | 0.4 | 0.7 | 1.3 | 1.5 |
-| 诅咒 | 1.4 | 1.4 | 1.5 | 1.4 |
-| 状态 | 0.0 | 0.0 | 0.0 | 0.0 |
-| 已升级 | 2.0 | 1.9 | 4.4 | 3.1 |
-| 遗物 | 5.9 | 4.9 | 11.2 | 10.0 |
-| 金币 | 153.7 | 153.0 | 151.9 | 195.6 |
-| 进 Boss 血量 | 71.4 | 69.6 | 76.8 | 65.2 |
-| 进 Boss 血量/上限 | 0.91 | 0.90 | 0.93 | 0.77 |
-| 血量上限 | 78.1 | 80.8 | 82.1 | 81.1 |
-| 药水 | 1.7 | 1.4 | 1.7 | 1.1 |
-| 本幕精英战 | 1.6 | 1.3 | 1.6 | 1.8 |
-| 本幕普通战 | 5.5 | 4.1 | 4.6 | 3.6 |
-| 本幕精英格 | 1.6 | 1.3 | 1.6 | 1.4 |
-| 本幕篝火 | 3.1 | 3.1 | 3.0 | 2.6 |
-| 本幕商店 | 1.1 | 1.0 | 1.2 | 1.0 |
-| 本幕事件 | 3.5 | 3.4 | 3.5 | 3.5 |
+| Games reaching this act's boss | 129 | 97 | 129 | 46 |
+| Deck size | 19.9 | 17.1 | 27.4 | 23.2 |
+| Attack | 10.7 | 8.8 | 14.9 | 12.8 |
+| Skill | 7.3 | 6.2 | 9.7 | 7.4 |
+| Power | 0.4 | 0.7 | 1.3 | 1.5 |
+| Curse | 1.4 | 1.4 | 1.5 | 1.4 |
+| Status | 0.0 | 0.0 | 0.0 | 0.0 |
+| Upgraded | 2.0 | 1.9 | 4.4 | 3.1 |
+| Relics | 5.9 | 4.9 | 11.2 | 10.0 |
+| Gold | 153.7 | 153.0 | 151.9 | 195.6 |
+| HP entering boss | 71.4 | 69.6 | 76.8 | 65.2 |
+| HP entering boss / max | 0.91 | 0.90 | 0.93 | 0.77 |
+| Max HP | 78.1 | 80.8 | 82.1 | 81.1 |
+| Potions | 1.7 | 1.4 | 1.7 | 1.1 |
+| Elite fights (act) | 1.6 | 1.3 | 1.6 | 1.8 |
+| Monster fights (act) | 5.5 | 4.1 | 4.6 | 3.6 |
+| Elite nodes (act) | 1.6 | 1.3 | 1.6 | 1.4 |
+| Rest sites (act) | 3.1 | 3.1 | 3.0 | 2.6 |
+| Shops (act) | 1.1 | 1.0 | 1.2 | 1.0 |
+| Events (act) | 3.5 | 3.4 | 3.5 | 3.5 |
 
-**Q2r_b1: P 过 1 幕 Boss 而 Q2r 没过, 78 对**; Q2r 结局: {'death_combat|a1': 48, 'death_noncombat|a1': 30}
+**Q2r_b1: P beat Act 1 boss but Q2r did not, 78 pairs**; Q2r outcomes: {'death_combat|a1': 48, 'death_noncombat|a1': 30}
 
-| 指标 | 幕1 P | 幕1 Q2r |
+| Metric | A1 P | A1 Q2r |
 |---|---|---|
-| 到达该幕 Boss 的局 | 78 | 33 |
-| 牌组张数 | 20.2 | 15.7 |
-| 攻击 | 11.1 | 7.7 |
-| 技能 | 7.3 | 6.1 |
-| 能力 | 0.4 | 0.3 |
-| 诅咒 | 1.4 | 1.5 |
-| 状态 | 0.0 | 0.0 |
-| 已升级 | 1.6 | 1.2 |
-| 遗物 | 5.8 | 4.0 |
-| 金币 | 157.9 | 156.5 |
-| 进 Boss 血量 | 71.4 | 64.6 |
-| 进 Boss 血量/上限 | 0.91 | 0.83 |
-| 血量上限 | 78.0 | 84.5 |
-| 药水 | 1.9 | 0.9 |
-| 本幕精英战 | 1.7 | 1.1 |
-| 本幕普通战 | 5.3 | 3.1 |
-| 本幕精英格 | 1.7 | 0.9 |
-| 本幕篝火 | 3.0 | 2.1 |
-| 本幕商店 | 1.2 | 0.6 |
-| 本幕事件 | 3.7 | 3.4 |
+| Games reaching this act's boss | 78 | 33 |
+| Deck size | 20.2 | 15.7 |
+| Attack | 11.1 | 7.7 |
+| Skill | 7.3 | 6.1 |
+| Power | 0.4 | 0.3 |
+| Curse | 1.4 | 1.5 |
+| Status | 0.0 | 0.0 |
+| Upgraded | 1.6 | 1.2 |
+| Relics | 5.8 | 4.0 |
+| Gold | 157.9 | 156.5 |
+| HP entering boss | 71.4 | 64.6 |
+| HP entering boss / max | 0.91 | 0.83 |
+| Max HP | 78.0 | 84.5 |
+| Potions | 1.9 | 0.9 |
+| Elite fights (act) | 1.7 | 1.1 |
+| Monster fights (act) | 5.3 | 3.1 |
+| Elite nodes (act) | 1.7 | 0.9 |
+| Rest sites (act) | 3.0 | 2.1 |
+| Shops (act) | 1.2 | 0.6 |
+| Events (act) | 3.7 | 3.4 |
 
-**Q2_b2: P 过 2 幕 Boss 而 Q2 没过, 173 对**; Q2 结局: {'death_combat|a2': 104, 'death_combat|a1': 44, 'death_noncombat|a1': 25}
+**Q2_b2: P beat Act 2 boss but Q2 did not, 173 pairs**; Q2 outcomes: {'death_combat|a2': 104, 'death_combat|a1': 44, 'death_noncombat|a1': 25}
 
-| 指标 | 幕1 P | 幕1 Q2 | 幕2 P | 幕2 Q2 |
+| Metric | A1 P | A1 Q2 | A2 P | A2 Q2 |
 |---|---|---|---|---|
-| 到达该幕 Boss 的局 | 173 | 138 | 173 | 79 |
-| 牌组张数 | 19.9 | 17.5 | 27.3 | 23.6 |
-| 攻击 | 10.8 | 9.0 | 15.0 | 13.0 |
-| 技能 | 7.3 | 6.4 | 9.6 | 7.8 |
-| 能力 | 0.5 | 0.6 | 1.3 | 1.5 |
-| 诅咒 | 1.4 | 1.4 | 1.5 | 1.4 |
-| 状态 | 0.0 | 0.0 | 0.0 | 0.0 |
-| 已升级 | 2.0 | 0.9 | 4.7 | 1.8 |
-| 遗物 | 6.0 | 5.0 | 11.4 | 10.1 |
-| 金币 | 158.6 | 146.5 | 150.0 | 187.3 |
-| 进 Boss 血量 | 70.9 | 72.9 | 77.4 | 64.7 |
-| 进 Boss 血量/上限 | 0.90 | 0.93 | 0.94 | 0.78 |
-| 血量上限 | 78.3 | 80.3 | 82.2 | 80.9 |
-| 药水 | 1.8 | 1.4 | 1.8 | 1.0 |
-| 本幕精英战 | 1.7 | 1.4 | 1.6 | 1.7 |
-| 本幕普通战 | 5.4 | 4.3 | 4.6 | 3.6 |
-| 本幕精英格 | 1.7 | 1.4 | 1.6 | 1.5 |
-| 本幕篝火 | 3.1 | 3.2 | 3.1 | 3.0 |
-| 本幕商店 | 1.1 | 1.0 | 1.2 | 1.0 |
-| 本幕事件 | 3.5 | 3.3 | 3.4 | 3.6 |
+| Games reaching this act's boss | 173 | 138 | 173 | 79 |
+| Deck size | 19.9 | 17.5 | 27.3 | 23.6 |
+| Attack | 10.8 | 9.0 | 15.0 | 13.0 |
+| Skill | 7.3 | 6.4 | 9.6 | 7.8 |
+| Power | 0.5 | 0.6 | 1.3 | 1.5 |
+| Curse | 1.4 | 1.4 | 1.5 | 1.4 |
+| Status | 0.0 | 0.0 | 0.0 | 0.0 |
+| Upgraded | 2.0 | 0.9 | 4.7 | 1.8 |
+| Relics | 6.0 | 5.0 | 11.4 | 10.1 |
+| Gold | 158.6 | 146.5 | 150.0 | 187.3 |
+| HP entering boss | 70.9 | 72.9 | 77.4 | 64.7 |
+| HP entering boss / max | 0.90 | 0.93 | 0.94 | 0.78 |
+| Max HP | 78.3 | 80.3 | 82.2 | 80.9 |
+| Potions | 1.8 | 1.4 | 1.8 | 1.0 |
+| Elite fights (act) | 1.7 | 1.4 | 1.6 | 1.7 |
+| Monster fights (act) | 5.4 | 4.3 | 4.6 | 3.6 |
+| Elite nodes (act) | 1.7 | 1.4 | 1.6 | 1.5 |
+| Rest sites (act) | 3.1 | 3.2 | 3.1 | 3.0 |
+| Shops (act) | 1.1 | 1.0 | 1.2 | 1.0 |
+| Events (act) | 3.5 | 3.3 | 3.4 | 3.6 |
 
-**Q2_b1: P 过 1 幕 Boss 而 Q2 没过, 99 对**; Q2 结局: {'death_combat|a1': 68, 'death_noncombat|a1': 31}
+**Q2_b1: P beat Act 1 boss but Q2 did not, 99 pairs**; Q2 outcomes: {'death_combat|a1': 68, 'death_noncombat|a1': 31}
 
-| 指标 | 幕1 P | 幕1 Q2 |
+| Metric | A1 P | A1 Q2 |
 |---|---|---|
-| 到达该幕 Boss 的局 | 99 | 50 |
-| 牌组张数 | 19.9 | 16.2 |
-| 攻击 | 10.8 | 8.1 |
-| 技能 | 7.2 | 6.2 |
-| 能力 | 0.4 | 0.4 |
-| 诅咒 | 1.4 | 1.5 |
-| 状态 | 0.0 | 0.0 |
-| 已升级 | 1.8 | 0.6 |
-| 遗物 | 5.8 | 4.4 |
-| 金币 | 161.2 | 154.0 |
-| 进 Boss 血量 | 70.5 | 66.7 |
-| 进 Boss 血量/上限 | 0.90 | 0.87 |
-| 血量上限 | 78.2 | 82.7 |
-| 药水 | 1.8 | 0.9 |
-| 本幕精英战 | 1.7 | 1.2 |
-| 本幕普通战 | 5.4 | 3.4 |
-| 本幕精英格 | 1.7 | 1.0 |
-| 本幕篝火 | 2.9 | 2.4 |
-| 本幕商店 | 1.1 | 0.7 |
-| 本幕事件 | 3.7 | 3.3 |
+| Games reaching this act's boss | 99 | 50 |
+| Deck size | 19.9 | 16.2 |
+| Attack | 10.8 | 8.1 |
+| Skill | 7.2 | 6.2 |
+| Power | 0.4 | 0.4 |
+| Curse | 1.4 | 1.5 |
+| Status | 0.0 | 0.0 |
+| Upgraded | 1.8 | 0.6 |
+| Relics | 5.8 | 4.4 |
+| Gold | 161.2 | 154.0 |
+| HP entering boss | 70.5 | 66.7 |
+| HP entering boss / max | 0.90 | 0.87 |
+| Max HP | 78.2 | 82.7 |
+| Potions | 1.8 | 0.9 |
+| Elite fights (act) | 1.7 | 1.2 |
+| Monster fights (act) | 5.4 | 3.4 |
+| Elite nodes (act) | 1.7 | 1.0 |
+| Rest sites (act) | 2.9 | 2.4 |
+| Shops (act) | 1.1 | 0.7 |
+| Events (act) | 3.7 | 3.3 |
 
-注: 2c 中各幕均值按 '进入该幕' 的局算 (未到 Boss 的局取死前状态), 到达数见首行。
+Note: in 2c, per-act means are over games 'entering the act' (games not reaching the boss use their state before death); reach counts are in the first row.
 
-## 3. 各类决策行为 (全部英雄)
+## 3. Decision behavior by category (all heroes)
 
-### 3 选牌跳过率 (有跳过项的屏, reward + event 来源; 跳过 / 屏数)
+### 3 Card reward skip rate (screens with a skip option, reward + event sources; skips / screens)
 
-| 臂 | 一幕 | 二幕 | 三幕 | 全程 |
+| Arm | Act 1 | Act 2 | Act 3 | Whole run |
 |---|---|---|---|---|
 | P | 14.6% (731/5010) | 17.4% (665/3829) | 13.0% (287/2214) | 15.2% (1683/11053) |
 | Q2 | 21.0% (932/4428) | 25.6% (797/3117) | 25.8% (341/1321) | 23.3% (2070/8866) |
 | Q2r | 22.3% (990/4447) | 28.7% (955/3331) | 26.4% (442/1677) | 25.2% (2387/9455) |
 
-### 3 所选牌的类型 / 稀有度 (占所选牌 %)
+### 3 Type / rarity of picked cards (% of picked cards)
 
-| 臂 | 选牌数 | 攻击 | 技能 | 能力 | 普通 | 罕见 | 稀有 |
+| Arm | Cards picked | Attack | Skill | Power | Common | Uncommon | Rare |
 |---|---|---|---|---|---|---|---|
 | P | 9387 | 61.9 | 29.1 | 9.0 | 59.8 | 30.4 | 9.8 |
 | Q2 | 6813 | 62.2 | 27.1 | 10.7 | 47.1 | 38.1 | 14.8 |
 | Q2r | 7087 | 61.6 | 27.4 | 11.0 | 46.9 | 38.0 | 15.1 |
 
-### 3 商店 (全部局合计; 每局均值 = 合计 / 该组局数)
+### 3 Shop (totals over all games; per-game mean = total / games in group)
 
-| 臂 | 局数 | 商店决策 | 每局花费金币 | 买牌 | 买遗物 | 买药水 | 其他购买 | 离店 | 离店时金币均值 | 其他明细 |
+| Arm | Games | Shop decisions | Gold spent per game | Cards bought | Relics bought | Potions bought | Other purchases | Leave shop | Mean gold on leaving | Other details |
 |---|---|---|---|---|---|---|---|---|---|---|
 | P | 600 | 3444 | 426 | 1358 | 704 | 606 | 0 | 776 | 77 |  |
 | Q2 | 600 | 2741 | 376 | 1234 | 564 | 277 | 107 | 559 | 60 | card_removal 107 |
 | Q2r | 600 | 2964 | 409 | 1258 | 629 | 307 | 124 | 646 | 61 | card_removal 124 |
 
-### 3 删牌 (remove 类决策次数, 来源) 与删掉的牌
+### 3 Card removal (remove-category decisions, source) and removed cards
 
-| 臂 | 删牌次数 | 每局 | 来源 | 删的牌 (Basic / Curse / Status / other) |
+| Arm | Removals | Per game | Source | Removed cards (Basic / Curse / Status / other) |
 |---|---|---|---|---|
 | P | 0 | 0.00 | {} | {} |
 | Q2 | 146 | 0.24 | {'shop': 107, 'event_deck_shrink': 39} | {'Basic': 65, 'other': 77, 'Curse': 4} |
 | Q2r | 165 | 0.28 | {'shop': 124, 'event_deck_shrink': 41} | {'Basic': 74, 'other': 84, 'Curse': 7} |
 
-### 3 走图 (有多个候选的走图决策)
+### 3 Map path (map decisions with multiple candidates)
 
-| 臂 | 决策数 | 选 Monster % | 选 Elite % | 选 RestSite % | 选 Shop % | 选 Unknown % | 选 Treasure % | Monster 可选时选它 % | Elite 可选时选它 % | RestSite 可选时选它 % | Shop 可选时选它 % | Unknown 可选时选它 % | Treasure 可选时选它 % |
+| Arm | Decisions | Pick Monster % | Pick Elite % | Pick RestSite % | Pick Shop % | Pick Unknown % | Pick Treasure % | Monster picked when available % | Elite picked when available % | RestSite picked when available % | Shop picked when available % | Unknown picked when available % | Treasure picked when available % |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | P | 6837 | 32.0 | 5.9 | 19.2 | 10.0 | 29.0 | 3.9 | 43.8 | 20.3 | 97.5 | 96.5 | 74.5 | 100.0 |
 | Q2 | 6640 | 30.2 | 12.4 | 20.1 | 6.9 | 26.2 | 4.2 | 42.5 | 45.8 | 83.7 | 72.9 | 63.5 | 100.0 |
 | Q2r | 7017 | 29.6 | 12.0 | 20.2 | 6.8 | 27.2 | 4.2 | 41.6 | 43.9 | 84.2 | 70.7 | 67.0 | 100.0 |
 
-### 3 每局走过的节点 (path, 全程合计每局均值)
+### 3 Nodes visited per game (path, whole-run total, per-game mean)
 
-| 臂 | 普通战 | 精英格 | 篝火 | 商店 | 事件 | 宝箱 (path 无此类型, UNKNOWN) | 精英战 (fights) |
+| Arm | Monster fights | Elite nodes | Rest sites | Shops | Events | Treasure (type absent in path, UNKNOWN) | Elite fights (fights) |
 |---|---|---|---|---|---|---|---|
 | P | 12.26 | 3.51 | 6.77 | 2.75 | 8.29 | 0.00 | 3.65 |
 | Q2 | 8.95 | 3.46 | 7.28 | 2.31 | 7.92 | 0.00 | 3.68 |
 | Q2r | 9.51 | 3.68 | 7.75 | 2.47 | 8.40 | 0.00 | 3.87 |
 
-### 3 事件: 选了带扣血 (HpLoss 或 Damage > 0) 选项的占比
+### 3 Events: share of picks with HP loss (HpLoss or Damage > 0)
 
-| 臂 | 事件决策 | 选扣血项 | % |
+| Arm | Event decisions | HP-loss picks | % |
 |---|---|---|---|
 | P | 3773 | 1080 | 28.6 |
 | Q2 | 3829 | 1398 | 36.5 |
 | Q2r | 4050 | 1453 | 35.9 |
 
-### 3 篝火选项 (按血量段)
+### 3 Rest site options (by HP band)
 
-| 臂 | 血量段 | 决策 | 回血 % | 锻造 % | 其他 |
+| Arm | HP band | Decisions | Heal % | Smith % | Other |
 |---|---|---|---|---|---|
 | P | full | 625 | 29.9 | 62.9 | {'KINDLE': 16, 'DIG': 11, 'RESTORE': 18} |
 | P | 50to99 | 2836 | 72.6 | 25.0 | {'DIG': 21, 'KINDLE': 13, 'RESTORE': 34} |
@@ -333,19 +333,19 @@
 | Q2r | 50to99 | 3238 | 74.2 | 25.0 | {'DIG': 19, 'KINDLE': 5, 'RESTORE': 1} |
 | Q2r | lt50 | 705 | 100.0 | 0.0 | - |
 
-### 3 分英雄跳过率 (全程)
+### 3 Skip rate by hero (whole run)
 
-| 臂 | Ironclad | Silent | Defect | Regent | Necrobinder | Fool |
+| Arm | Ironclad | Silent | Defect | Regent | Necrobinder | Fool |
 |---|---|---|---|---|---|---|
 | P | 12.9% | 17.5% | 12.0% | 15.7% | 15.0% | 19.4% |
 | Q2 | 25.3% | 12.3% | 36.5% | 23.9% | 17.0% | 23.8% |
 | Q2r | 27.7% | 13.7% | 37.5% | 26.3% | 19.3% | 25.4% |
 
-### 3 最常见 10 个事件的选项分布 (Neow / 先古 relic 类不在内; 次数)
+### 3 Option distribution for the 10 most common events (Neow / Ancient relic events excluded; counts)
 
 **Self-Help Book**
 
-| 臂 | 进入 | 决策 | Read a Random Passage | Read the Back | Read the Entire Book |
+| Arm | Entries | Decisions | Read a Random Passage | Read the Back | Read the Entire Book |
 |---|---|---|---|---|---|
 | P | 189 | 189 | 2 (1.1%) | 117 (61.9%) | 70 (37.0%) |
 | Q2 | 187 | 187 | 0 (0.0%) | 187 (100.0%) | 0 (0.0%) |
@@ -353,7 +353,7 @@
 
 **This or That?**
 
-| 臂 | 进入 | 决策 | That |
+| Arm | Entries | Decisions | That |
 |---|---|---|---|
 | P | 181 | 181 | 181 (100.0%) |
 | Q2 | 167 | 167 | 167 (100.0%) |
@@ -361,7 +361,7 @@
 
 **Brain Leech**
 
-| 臂 | 进入 | 决策 | Rip the Leech Off | Share Knowledge |
+| Arm | Entries | Decisions | Rip the Leech Off | Share Knowledge |
 |---|---|---|---|---|
 | P | 123 | 123 | 99 (80.5%) | 24 (19.5%) |
 | Q2 | 132 | 132 | 132 (100.0%) | 0 (0.0%) |
@@ -369,7 +369,7 @@
 
 **Slippery Bridge**
 
-| 臂 | 进入 | 决策 | Hold On | Overcome |
+| Arm | Entries | Decisions | Hold On | Overcome |
 |---|---|---|---|---|
 | P | 133 | 221 | 88 (39.8%) | 133 (60.2%) |
 | Q2 | 124 | 131 | 7 (5.3%) | 124 (94.7%) |
@@ -377,7 +377,7 @@
 
 **Room Full of Cheese**
 
-| 臂 | 进入 | 决策 | Gorge | Search |
+| Arm | Entries | Decisions | Gorge | Search |
 |---|---|---|---|---|
 | P | 113 | 113 | 52 (46.0%) | 61 (54.0%) |
 | Q2 | 123 | 123 | 110 (89.4%) | 13 (10.6%) |
@@ -385,7 +385,7 @@
 
 **Potion Courier**
 
-| 臂 | 进入 | 决策 | Grab Potions | Ransack |
+| Arm | Entries | Decisions | Grab Potions | Ransack |
 |---|---|---|---|---|
 | P | 114 | 114 | 0 (0.0%) | 114 (100.0%) |
 | Q2 | 103 | 103 | 1 (1.0%) | 102 (99.0%) |
@@ -393,7 +393,7 @@
 
 **The Future of Potions?**
 
-| 臂 | 进入 | 决策 | Insert {Rarity} Potion |
+| Arm | Entries | Decisions | Insert {Rarity} Potion |
 |---|---|---|---|
 | P | 100 | 100 | 100 (100.0%) |
 | Q2 | 90 | 90 | 90 (100.0%) |
@@ -401,7 +401,7 @@
 
 **Symbiote**
 
-| 臂 | 进入 | 决策 | Approach | Kill with Fire |
+| Arm | Entries | Decisions | Approach | Kill with Fire |
 |---|---|---|---|---|
 | P | 100 | 100 | 100 (100.0%) | 0 (0.0%) |
 | Q2 | 90 | 90 | 27 (30.0%) | 63 (70.0%) |
@@ -409,7 +409,7 @@
 
 **The Sunken Statue**
 
-| 臂 | 进入 | 决策 | Dive into the Water | Grab the Sword |
+| Arm | Entries | Decisions | Dive into the Water | Grab the Sword |
 |---|---|---|---|---|
 | P | 89 | 89 | 45 (50.6%) | 44 (49.4%) |
 | Q2 | 95 | 95 | 89 (93.7%) | 6 (6.3%) |
@@ -417,110 +417,110 @@
 
 **The Legends Were True**
 
-| 臂 | 进入 | 决策 | Nab the Map | Slowly Find an Exit |
+| Arm | Entries | Decisions | Nab the Map | Slowly Find an Exit |
 |---|---|---|---|---|
 | P | 87 | 87 | 5 (5.7%) | 82 (94.3%) |
 | Q2 | 91 | 91 | 0 (0.0%) | 91 (100.0%) |
 | Q2r | 92 | 92 | 0 (0.0%) | 92 (100.0%) |
 
-## 4. 铁甲单独
+## 4. Ironclad only
 
-| 臂 | 局数 | 过一幕 Boss | 过二幕 Boss | 过三幕首 Boss | 通关 | 非战斗死 |
+| Arm | Games | Beat Act 1 boss | Beat Act 2 boss | Beat Act 3 first boss | Win | Non-combat deaths |
 |---|---|---|---|---|---|---|
 | P | 100 | 96 | 81 | 48 | 15 | 0 |
 | Q2 | 100 | 73 | 49 | 12 | 2 | 8 |
 | Q2r | 100 | 76 | 58 | 26 | 5 | 8 |
 
-铁甲非战斗死 (臂, 幕): {('Q2', 1): 8, ('Q2r', 1): 8}
+Ironclad non-combat deaths (arm, act): {('Q2', 1): 8, ('Q2r', 1): 8}
 
-铁甲 Q2r_b2: 31 对; Q2r 结局 {'death_combat|a1': 11, 'death_combat|a2': 13, 'death_noncombat|a1': 7}
+Ironclad Q2r_b2: 31 pairs; Q2r outcomes {'death_combat|a1': 11, 'death_combat|a2': 13, 'death_noncombat|a1': 7}
 
-铁甲 Q2_b2: 40 对; Q2 结局 {'death_combat|a1': 13, 'death_combat|a2': 20, 'death_noncombat|a1': 7}
+Ironclad Q2_b2: 40 pairs; Q2 outcomes {'death_combat|a1': 13, 'death_combat|a2': 20, 'death_noncombat|a1': 7}
 
-### 4a 铁甲 到达该幕 Boss 的局 状态
+### 4a Ironclad state in games that reached the act's boss
 
-| 指标 | 幕1 P | 幕1 Q2 | 幕1 Q2r | 幕2 P | 幕2 Q2 | 幕2 Q2r | 幕3 P | 幕3 Q2 | 幕3 Q2r |
+| Metric | A1 P | A1 Q2 | A1 Q2r | A2 P | A2 Q2 | A2 Q2r | A3 P | A3 Q2 | A3 Q2r |
 |---|---|---|---|---|---|---|---|---|---|
-| 局数 | 97 | 86 | 86 | 91 | 69 | 69 | 77 | 39 | 51 |
-| 牌组张数 | 20.1 | 18.1 | 17.9 | 27.7 | 24.3 | 23.8 | 35.4 | 34.0 | 35.1 |
-| 攻击 | 11.9 | 10.8 | 10.6 | 16.1 | 15.0 | 14.8 | 20.1 | 20.5 | 21.0 |
-| 技能 | 6.1 | 5.2 | 5.1 | 8.5 | 6.4 | 6.0 | 10.5 | 8.6 | 9.0 |
-| 能力 | 0.6 | 0.7 | 0.7 | 1.7 | 1.6 | 1.5 | 2.9 | 2.6 | 2.8 |
-| 诅咒 | 1.4 | 1.4 | 1.4 | 1.4 | 1.4 | 1.5 | 1.9 | 2.3 | 2.3 |
-| 状态 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
-| 已升级 | 2.1 | 0.9 | 2.6 | 5.4 | 2.0 | 5.1 | 8.4 | 5.5 | 9.2 |
-| 遗物 | 6.1 | 5.8 | 5.8 | 11.2 | 10.9 | 10.8 | 16.2 | 17.0 | 16.1 |
-| 金币 | 154.0 | 158.5 | 153.9 | 162.8 | 175.8 | 157.0 | 157.2 | 180.9 | 169.5 |
-| 进 Boss 血量 | 76.0 | 78.3 | 76.3 | 82.9 | 77.5 | 79.5 | 91.5 | 71.2 | 86.5 |
-| 进 Boss 血量/上限 | 0.90 | 0.92 | 0.91 | 0.95 | 0.89 | 0.93 | 0.94 | 0.78 | 0.94 |
-| 血量上限 | 84.0 | 84.2 | 83.6 | 86.8 | 86.6 | 85.5 | 97.0 | 91.6 | 91.8 |
-| 药水 | 1.8 | 1.5 | 1.4 | 1.6 | 1.3 | 1.6 | 1.8 | 1.5 | 1.6 |
-| 本幕精英战 | 1.8 | 1.8 | 1.8 | 1.5 | 1.8 | 1.6 | 1.2 | 1.5 | 1.5 |
-| 本幕普通战 | 5.7 | 4.8 | 4.8 | 4.5 | 3.7 | 3.8 | 4.5 | 3.5 | 3.6 |
-| 本幕精英格 | 1.8 | 1.8 | 1.8 | 1.5 | 1.8 | 1.6 | 1.2 | 1.5 | 1.5 |
-| 本幕篝火 | 2.9 | 3.7 | 3.7 | 3.1 | 3.5 | 3.5 | 2.6 | 3.3 | 3.3 |
-| 本幕商店 | 1.2 | 1.2 | 1.2 | 1.3 | 1.1 | 1.2 | 1.2 | 1.1 | 1.2 |
-| 本幕事件 | 3.4 | 3.3 | 3.4 | 3.4 | 3.8 | 3.7 | 3.2 | 3.4 | 3.3 |
+| Games | 97 | 86 | 86 | 91 | 69 | 69 | 77 | 39 | 51 |
+| Deck size | 20.1 | 18.1 | 17.9 | 27.7 | 24.3 | 23.8 | 35.4 | 34.0 | 35.1 |
+| Attack | 11.9 | 10.8 | 10.6 | 16.1 | 15.0 | 14.8 | 20.1 | 20.5 | 21.0 |
+| Skill | 6.1 | 5.2 | 5.1 | 8.5 | 6.4 | 6.0 | 10.5 | 8.6 | 9.0 |
+| Power | 0.6 | 0.7 | 0.7 | 1.7 | 1.6 | 1.5 | 2.9 | 2.6 | 2.8 |
+| Curse | 1.4 | 1.4 | 1.4 | 1.4 | 1.4 | 1.5 | 1.9 | 2.3 | 2.3 |
+| Status | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| Upgraded | 2.1 | 0.9 | 2.6 | 5.4 | 2.0 | 5.1 | 8.4 | 5.5 | 9.2 |
+| Relics | 6.1 | 5.8 | 5.8 | 11.2 | 10.9 | 10.8 | 16.2 | 17.0 | 16.1 |
+| Gold | 154.0 | 158.5 | 153.9 | 162.8 | 175.8 | 157.0 | 157.2 | 180.9 | 169.5 |
+| HP entering boss | 76.0 | 78.3 | 76.3 | 82.9 | 77.5 | 79.5 | 91.5 | 71.2 | 86.5 |
+| HP entering boss / max | 0.90 | 0.92 | 0.91 | 0.95 | 0.89 | 0.93 | 0.94 | 0.78 | 0.94 |
+| Max HP | 84.0 | 84.2 | 83.6 | 86.8 | 86.6 | 85.5 | 97.0 | 91.6 | 91.8 |
+| Potions | 1.8 | 1.5 | 1.4 | 1.6 | 1.3 | 1.6 | 1.8 | 1.5 | 1.6 |
+| Elite fights (act) | 1.8 | 1.8 | 1.8 | 1.5 | 1.8 | 1.6 | 1.2 | 1.5 | 1.5 |
+| Monster fights (act) | 5.7 | 4.8 | 4.8 | 4.5 | 3.7 | 3.8 | 4.5 | 3.5 | 3.6 |
+| Elite nodes (act) | 1.8 | 1.8 | 1.8 | 1.5 | 1.8 | 1.6 | 1.2 | 1.5 | 1.5 |
+| Rest sites (act) | 2.9 | 3.7 | 3.7 | 3.1 | 3.5 | 3.5 | 2.6 | 3.3 | 3.3 |
+| Shops (act) | 1.2 | 1.2 | 1.2 | 1.3 | 1.1 | 1.2 | 1.2 | 1.1 | 1.2 |
+| Events (act) | 3.4 | 3.3 | 3.4 | 3.4 | 3.8 | 3.7 | 3.2 | 3.4 | 3.3 |
 
-### 4 选牌跳过率 (有跳过项的屏, reward + event 来源; 跳过 / 屏数)
+### 4 Card reward skip rate (screens with a skip option, reward + event sources; skips / screens)
 
-| 臂 | 一幕 | 二幕 | 三幕 | 全程 |
+| Arm | Act 1 | Act 2 | Act 3 | Whole run |
 |---|---|---|---|---|
 | P | 10.8% (94/874) | 15.4% (109/708) | 13.1% (66/502) | 12.9% (269/2084) |
 | Q2 | 21.9% (159/725) | 24.7% (119/482) | 36.1% (92/255) | 25.3% (370/1462) |
 | Q2r | 23.1% (167/722) | 30.2% (158/523) | 34.0% (104/306) | 27.7% (429/1551) |
 
-### 4 所选牌的类型 / 稀有度 (占所选牌 %)
+### 4 Type / rarity of picked cards (% of picked cards)
 
-| 臂 | 选牌数 | 攻击 | 技能 | 能力 | 普通 | 罕见 | 稀有 |
+| Arm | Cards picked | Attack | Skill | Power | Common | Uncommon | Rare |
 |---|---|---|---|---|---|---|---|
 | P | 1820 | 60.9 | 26.9 | 12.2 | 54.2 | 34.6 | 11.2 |
 | Q2 | 1096 | 71.3 | 17.7 | 11.0 | 47.8 | 36.6 | 15.6 |
 | Q2r | 1125 | 69.8 | 19.0 | 11.2 | 48.3 | 36.0 | 15.7 |
 
-### 4 商店 (全部局合计; 每局均值 = 合计 / 该组局数)
+### 4 Shop (totals over all games; per-game mean = total / games in group)
 
-| 臂 | 局数 | 商店决策 | 每局花费金币 | 买牌 | 买遗物 | 买药水 | 其他购买 | 离店 | 离店时金币均值 | 其他明细 |
+| Arm | Games | Shop decisions | Gold spent per game | Cards bought | Relics bought | Potions bought | Other purchases | Leave shop | Mean gold on leaving | Other details |
 |---|---|---|---|---|---|---|---|---|---|---|
 | P | 100 | 689 | 527 | 258 | 148 | 127 | 0 | 156 | 84 |  |
 | Q2 | 100 | 463 | 379 | 141 | 110 | 81 | 16 | 115 | 60 | card_removal 16 |
 | Q2r | 100 | 506 | 407 | 165 | 115 | 81 | 17 | 128 | 65 | card_removal 17 |
 
-### 4 删牌 (remove 类决策次数, 来源) 与删掉的牌
+### 4 Card removal (remove-category decisions, source) and removed cards
 
-| 臂 | 删牌次数 | 每局 | 来源 | 删的牌 (Basic / Curse / Status / other) |
+| Arm | Removals | Per game | Source | Removed cards (Basic / Curse / Status / other) |
 |---|---|---|---|---|
 | P | 0 | 0.00 | {} | {} |
 | Q2 | 23 | 0.23 | {'shop': 16, 'event_deck_shrink': 7} | {'Basic': 11, 'other': 12} |
 | Q2r | 22 | 0.22 | {'shop': 17, 'event_deck_shrink': 5} | {'Basic': 11, 'other': 11} |
 
-### 4 走图 (有多个候选的走图决策)
+### 4 Map path (map decisions with multiple candidates)
 
-| 臂 | 决策数 | 选 Monster % | 选 Elite % | 选 RestSite % | 选 Shop % | 选 Unknown % | 选 Treasure % | Monster 可选时选它 % | Elite 可选时选它 % | RestSite 可选时选它 % | Shop 可选时选它 % | Unknown 可选时选它 % | Treasure 可选时选它 % |
+| Arm | Decisions | Pick Monster % | Pick Elite % | Pick RestSite % | Pick Shop % | Pick Unknown % | Pick Treasure % | Monster picked when available % | Elite picked when available % | RestSite picked when available % | Shop picked when available % | Unknown picked when available % | Treasure picked when available % |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | P | 1283 | 30.0 | 8.4 | 19.2 | 10.9 | 27.7 | 3.7 | 41.8 | 28.2 | 96.1 | 97.2 | 71.3 | 100.0 |
 | Q2 | 1093 | 27.1 | 13.5 | 19.9 | 8.1 | 27.0 | 4.4 | 38.2 | 47.9 | 81.0 | 84.0 | 66.3 | 100.0 |
 | Q2r | 1146 | 27.0 | 12.1 | 20.4 | 7.9 | 28.4 | 4.3 | 37.8 | 43.0 | 82.4 | 79.6 | 71.1 | 100.0 |
 
-### 4 每局走过的节点 (path, 全程合计每局均值)
+### 4 Nodes visited per game (path, whole-run total, per-game mean)
 
-| 臂 | 普通战 | 精英格 | 篝火 | 商店 | 事件 | 宝箱 (path 无此类型, UNKNOWN) | 精英战 (fights) |
+| Arm | Monster fights | Elite nodes | Rest sites | Shops | Events | Treasure (type absent in path, UNKNOWN) | Elite fights (fights) |
 |---|---|---|---|---|---|---|---|
 | P | 13.59 | 4.13 | 7.73 | 3.25 | 9.22 | 0.00 | 4.23 |
 | Q2 | 8.66 | 3.48 | 7.11 | 2.34 | 7.71 | 0.00 | 3.68 |
 | Q2r | 9.22 | 3.60 | 7.55 | 2.57 | 8.04 | 0.00 | 3.74 |
 
-### 4 事件: 选了带扣血 (HpLoss 或 Damage > 0) 选项的占比
+### 4 Events: share of picks with HP loss (HpLoss or Damage > 0)
 
-| 臂 | 事件决策 | 选扣血项 | % |
+| Arm | Event decisions | HP-loss picks | % |
 |---|---|---|---|
 | P | 705 | 192 | 27.2 |
 | Q2 | 637 | 235 | 36.9 |
 | Q2r | 662 | 249 | 37.6 |
 
-### 4 篝火选项 (按血量段)
+### 4 Rest site options (by HP band)
 
-| 臂 | 血量段 | 决策 | 回血 % | 锻造 % | 其他 |
+| Arm | HP band | Decisions | Heal % | Smith % | Other |
 |---|---|---|---|---|---|
 | P | full | 178 | 18.0 | 73.6 | {'KINDLE': 9, 'DIG': 3, 'RESTORE': 3} |
 | P | 50to99 | 526 | 56.7 | 37.3 | {'KINDLE': 12, 'DIG': 8, 'RESTORE': 12} |
@@ -532,11 +532,11 @@
 | Q2r | 50to99 | 539 | 60.5 | 38.6 | {'KINDLE': 4, 'DIG': 1} |
 | Q2r | lt50 | 53 | 100.0 | 0.0 | - |
 
-## 5. 打分器分辨力 (draft_by = scorer 且候选 >= 2; 相同候选 (同一张牌等) 先合并取最高分, 合并后不足 2 个的不计)
+## 5. Scorer resolution (draft_by = scorer and candidates >= 2; identical candidates (same card etc.) merged first taking the max score; excluded if fewer than 2 remain after merging)
 
-### 5 Q2 首选 - 次选 分差
+### 5 Q2 top - second score gap
 
-| 类别 | 决策数 | P10 | P25 | 中位 | P75 | P90 | 分差 < 0.001 % | 分差 < 0.005 % |
+| Category | Decisions | P10 | P25 | Median | P75 | P90 | Gap < 0.001 % | Gap < 0.005 % |
 |---|---|---|---|---|---|---|---|---|
 | card_reward | 8916 | 0.0007 | 0.0020 | 0.0055 | 0.0127 | 0.0262 | 12.8 | 46.8 |
 | shop | 2737 | 0.0004 | 0.0013 | 0.0039 | 0.0098 | 0.0210 | 19.1 | 56.1 |
@@ -548,9 +548,9 @@
 | rest/rest_card_select | 280 | 0.0004 | 0.0009 | 0.0024 | 0.0055 | 0.0113 | 25.0 | 70.7 |
 | ALL | 28781 | 0.0007 | 0.0021 | 0.0056 | 0.0115 | 0.0199 | 13.2 | 45.9 |
 
-### 5 Q2 按分差段: 打分器所选与策略网络首选一致率 (决策数 / 一致 %)
+### 5 Q2 by gap band: agreement of scorer pick with policy top choice (decisions / agree %)
 
-| 类别 | <0.001 | <0.002 | <0.005 | <0.01 | <0.02 | <0.05 | >=0.05 |
+| Category | <0.001 | <0.002 | <0.005 | <0.01 | <0.02 | <0.05 | >=0.05 |
 |---|---|---|---|---|---|---|---|
 | card_reward | 1200 / 34.6 | 983 / 40.4 | 2011 / 44.3 | 1902 / 50.7 | 1530 / 56.3 | 1007 / 59.5 | 283 / 60.8 |
 | shop | 540 / 15.0 | 362 / 24.6 | 638 / 26.5 | 532 / 35.5 | 375 / 42.7 | 222 / 48.6 | 68 / 64.7 |
@@ -562,9 +562,9 @@
 | rest/rest_card_select | 75 / 20.0 | 53 / 26.4 | 70 / 22.9 | 46 / 28.3 | 30 / 50.0 | 6 / 50.0 | 0 / - |
 | ALL | 3950 / 40.4 | 2964 / 44.3 | 6385 / 51.2 | 6849 / 59.0 | 5792 / 61.8 | 2430 / 67.1 | 411 / 64.2 |
 
-### 5 Q2 与策略网络不一致时, 策略网络给打分器所选项的概率
+### 5 Q2 when disagreeing with the policy: policy probability of the scorer's pick
 
-| 类别 | 不一致决策 | p < 0.01 % | 0.01-0.1 % | 0.1-0.5 % | >= 0.5 % |
+| Category | Disagreeing decisions | p < 0.01 % | 0.01-0.1 % | 0.1-0.5 % | >= 0.5 % |
 |---|---|---|---|---|---|
 | card_reward | 4617 | 69.2 | 16.1 | 14.7 | 0.0 |
 | shop | 1897 | 84.9 | 9.0 | 6.1 | 0.0 |
@@ -575,9 +575,9 @@
 | rest/rest_site | 1498 | 67.2 | 18.4 | 14.4 | 0.0 |
 | rest/rest_card_select | 204 | 77.5 | 17.6 | 4.9 | 0.0 |
 
-### 5 Q2r 首选 - 次选 分差
+### 5 Q2r top - second score gap
 
-| 类别 | 决策数 | P10 | P25 | 中位 | P75 | P90 | 分差 < 0.001 % | 分差 < 0.005 % |
+| Category | Decisions | P10 | P25 | Median | P75 | P90 | Gap < 0.001 % | Gap < 0.005 % |
 |---|---|---|---|---|---|---|---|---|
 | card_reward | 9507 | 0.0007 | 0.0020 | 0.0052 | 0.0121 | 0.0246 | 12.8 | 47.8 |
 | shop | 2958 | 0.0004 | 0.0012 | 0.0036 | 0.0092 | 0.0197 | 20.6 | 58.1 |
@@ -587,9 +587,9 @@
 | map | 7017 | 0.0009 | 0.0024 | 0.0056 | 0.0106 | 0.0177 | 10.0 | 44.9 |
 | ALL | 25634 | 0.0007 | 0.0020 | 0.0051 | 0.0111 | 0.0204 | 13.2 | 48.8 |
 
-### 5 Q2r 按分差段: 打分器所选与策略网络首选一致率 (决策数 / 一致 %)
+### 5 Q2r by gap band: agreement of scorer pick with policy top choice (decisions / agree %)
 
-| 类别 | <0.001 | <0.002 | <0.005 | <0.01 | <0.02 | <0.05 | >=0.05 |
+| Category | <0.001 | <0.002 | <0.005 | <0.01 | <0.02 | <0.05 | >=0.05 |
 |---|---|---|---|---|---|---|---|
 | card_reward | 1282 / 38.9 | 1082 / 39.2 | 2212 / 43.6 | 2061 / 50.9 | 1574 / 55.7 | 1010 / 58.8 | 286 / 59.4 |
 | shop | 633 / 17.7 | 386 / 23.6 | 706 / 24.1 | 543 / 36.5 | 397 / 41.6 | 223 / 52.5 | 70 / 65.7 |
@@ -599,9 +599,9 @@
 | map | 743 / 47.0 | 738 / 48.8 | 1695 / 62.6 | 1915 / 72.1 | 1396 / 77.3 | 525 / 78.3 | 5 / 100.0 |
 | ALL | 3557 / 38.2 | 2929 / 40.2 | 6096 / 48.4 | 5874 / 57.3 | 4524 / 62.7 | 2236 / 67.7 | 418 / 62.9 |
 
-### 5 Q2r 与策略网络不一致时, 策略网络给打分器所选项的概率
+### 5 Q2r when disagreeing with the policy: policy probability of the scorer's pick
 
-| 类别 | 不一致决策 | p < 0.01 % | 0.01-0.1 % | 0.1-0.5 % | >= 0.5 % |
+| Category | Disagreeing decisions | p < 0.01 % | 0.01-0.1 % | 0.1-0.5 % | >= 0.5 % |
 |---|---|---|---|---|---|
 | card_reward | 4931 | 69.6 | 16.2 | 14.2 | 0.0 |
 | shop | 2059 | 84.9 | 8.8 | 6.3 | 0.0 |

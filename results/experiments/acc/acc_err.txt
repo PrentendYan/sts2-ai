@@ -1,5 +1,5 @@
 Traceback (most recent call last):
-  File "[运维脚本已删], line 243, in <module>
+  File "[ops script removed], line 243, in <module>
     d, xa, xb, pw, ya, yb, p2 = RD[(a, "B")]
                                 ~~^^^^^^^^^^
 KeyError: ('Ne', 'B')

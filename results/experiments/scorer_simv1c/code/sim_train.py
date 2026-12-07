@@ -128,14 +128,14 @@ def stats_md(runs, rows):
     L = []
     r0 = {k: v for k, v in runs.items() if v["set"] == "r0"}
     L.append(
-        "### 1a. 局数 (完整正常局)\n\n| 机器 | 数据集 | 局数 | 行数 |\n|---|---|---|---|"
+        "### 1a. Runs (complete normal runs)\n\n| Machine | Dataset | Runs | Rows |\n|---|---|---|---|"
     )
     cnt_runs = collections.Counter((v["m"], v["set"]) for v in runs.values())
     cnt_rows = collections.Counter((r["m"], r["set"]) for r in rows)
     for (m, s), n in sorted(cnt_runs.items()):
         L.append("| %s | %s | %d | %d |" % (m, s, n, cnt_rows[(m, s)]))
     L.append(
-        "\n### 1b. r0 各英雄各难度局数\n\n| 机器 | 英雄 | A0 | A5 | A10 | 合计 |\n|---|---|---|---|---|---|"
+        "\n### 1b. r0 runs per hero per difficulty\n\n| Machine | Hero | A0 | A5 | A10 | Total |\n|---|---|---|---|---|---|"
     )
     c = collections.Counter((v["m"], v["ch"], v["a"]) for v in r0.values())
     for m in sorted({v["m"] for v in r0.values()}):
@@ -146,8 +146,8 @@ def stats_md(runs, rows):
                 % (m, ch, xs[0], xs[1], xs[2], sum(xs))
             )
     L.append(
-        "\n### 1c. r0 每类决策行数 / 均匀随机探索行数 (闸门可用)\n\n"
-        "| 机器 | 类别 | 行数 | 均匀随机探索 | 强制删牌服务 (商店, 不进闸门) | 均匀探索比例 |\n|---|---|---|---|---|---|"
+        "\n### 1c. r0 rows per decision kind / uniform-random exploration rows (gate-usable)\n\n"
+        "| Machine | Kind | Rows | Uniform-random exploration | Forced card removal service (shop, not in gate) | Uniform exploration share |\n|---|---|---|---|---|---|"
     )
     rr = [r for r in rows if r["set"] == "r0"]
     for m in sorted({r["m"] for r in rr}):
@@ -160,7 +160,7 @@ def stats_md(runs, rows):
                 % (m, k, len(xs), u, fr, u / max(len(xs), 1))
             )
     L.append(
-        "\n### 1d. r0 结果比例 (%)\n\n| 机器 | 难度 | 局数 | 打过一幕 Boss | 二幕 Boss | 三幕首个 Boss | 通关 | 平均到达层数 |\n"
+        "\n### 1d. r0 outcome rates (%)\n\n| Machine | Difficulty | Runs | Beat Act 1 Boss | Act 2 Boss | Act 3 first Boss | Win | Mean floor reached |\n"
         "|---|---|---|---|---|---|---|---|"
     )
     for m in sorted({v["m"] for v in r0.values()}):
@@ -189,10 +189,10 @@ def stats_md(runs, rows):
                 if j == r["ci"]:
                     pick[key] += 1
     vals = np.array([pick[k] for k in shown])
-    L.append("\n### 1e. r0 (事件, 选项) 被选次数分布 (两台合计, 只算 event_choice)\n")
+    L.append("\n### 1e. r0 (event, option) pick count distribution (both machines combined, event_choice only)\n")
     if len(vals):
         L.append(
-            "- (事件, 选项) 对数 %d; 被选次数 中位数 %d, p10 %d, p90 %d, 最大 %d; >= 200 次的对 %d 个, 0 次的对 %d 个。"
+            "- (event, option) pairs %d; pick count median %d, p10 %d, p90 %d, max %d; pairs with >= 200 picks %d, pairs with 0 picks %d."
             % (
                 len(vals),
                 np.median(vals),
@@ -205,12 +205,12 @@ def stats_md(runs, rows):
         )
         hist = collections.Counter(min(int(v // 25) * 25, 200) for v in vals)
         L.append(
-            "- 分桶 (被选次数下限: 对数): "
+            "- Buckets (min pick count: pairs): "
             + ", ".join("%d+: %d" % (k, hist[k]) for k in sorted(hist))
         )
         top = sorted(shown, key=lambda k: -pick[k])[:5]
         L.append(
-            "- 最多的 5 对: "
+            "- Top 5 pairs: "
             + "; ".join(
                 "%s / %s %d" % (k[0], str(k[1]).split(".")[-1], pick[k]) for k in top
             )
@@ -218,25 +218,25 @@ def stats_md(runs, rows):
 
     grp = lambda st: st.split("_")[0]
     L.append(
-        "\n### 1f. 每类行数 / 均匀随机探索行数 / 各幕行数 (按数据集组, 两台合计; 均匀探索只有 r0 有, 只有 r0 进闸门)\n\n"
-        "| 数据集组 | 局数 | 类别 | 行数 | 均匀随机探索行 | 一幕行 | 二幕行 | 三幕行 |\n|---|---|---|---|---|---|---|---|"
+        "\n### 1f. Rows per kind / uniform-random exploration rows / rows per act (by dataset group, both machines combined; only r0 has uniform exploration, only r0 enters the gate)\n\n"
+        "| Dataset group | Runs | Kind | Rows | Uniform-random exploration rows | Act 1 rows | Act 2 rows | Act 3 rows |\n|---|---|---|---|---|---|---|---|"
     )
     nrun = collections.Counter(grp(v["set"]) for v in runs.values())
     c = collections.Counter()
     for r in rows:
         g = grp(r["set"])
-        for kk in (r["k"], "合计"):
+        for kk in (r["k"], "total"):
             c[(g, kk, "n")] += 1
             c[(g, kk, "u")] += is_uniform(r)
             c[(g, kk, act3(r["act"]))] += 1
     for g in sorted(nrun):
-        for kk in KINDS + ("合计",):
+        for kk in KINDS + ("total",):
             L.append(
                 "| %s | %d | %s | %d | %d | %d | %d | %d |"
                 % (g, nrun[g], kk, c[(g, kk, "n")], c[(g, kk, "u")], c[(g, kk, 1)], c[(g, kk, 2)], c[(g, kk, 3)])
             )
     L.append(
-        "\n### 1g. r0 闸门可用行 (均匀随机探索且候选 > 1) 各幕行数\n\n| 类别 | 一幕 | 二幕 | 三幕 | 合计 |\n|---|---|---|---|---|"
+        "\n### 1g. r0 gate-usable rows (uniform-random exploration and candidates > 1) per act\n\n| Kind | Act 1 | Act 2 | Act 3 | Total |\n|---|---|---|---|---|"
     )
     c = collections.Counter(
         (r["k"], act3(r["act"])) for r in rr if is_uniform(r) and len(r["c"]) > 1
@@ -245,7 +245,7 @@ def stats_md(runs, rows):
         xs = [c[(kk, a)] for a in (1, 2, 3)]
         L.append("| %s | %d | %d | %d | %d |" % (kk, *xs, sum(xs)))
     L.append(
-        "\n### 1h. 求解器档位 (局数)\n\n| 数据集组 | 档位 | 局数 |\n|---|---|---|"
+        "\n### 1h. Solver tiers (runs)\n\n| Dataset group | Tier | Runs |\n|---|---|---|"
     )
     c = collections.Counter((grp(v["set"]), v.get("prof") or "Medium") for v in runs.values())
     for (g, pf), n in sorted(c.items()):
@@ -533,17 +533,17 @@ def _passes(t):
 
 def fmt_gate(tab, judge=False, gate_kind="card_reward"):
     L = [
-        "| 类别 | 行数 (局) | 等 / 不等 | 打过所在幕 Boss: 等 % / 不等 % | 差值 (点) [95% 区间] | 判 | "
-        "IPS 提升 所在幕 Boss (点) [区间] (补充) | 旧指标 打过一幕 Boss 差 (点) [区间] | 到达层数差 [区间] |",
+        "| Kind | Rows (runs) | Equal / not equal | Beat current-act Boss: equal % / not equal % | Diff (pts) [95% CI] | Verdict | "
+        "IPS lift current-act Boss (pts) [CI] (supplementary) | Old metric beat Act 1 Boss diff (pts) [CI] | Floors reached diff [CI] |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
     for k in KINDS:
         t = tab.get(k)
         if t is None:
-            L.append("| %s | <20 行 | | | | | | | |" % k)
+            L.append("| %s | <20 rows | | | | | | | |" % k)
             continue
         ya = t["ya"]
-        verdict = ("过" if _passes(ya) else "不过") if (judge and k == gate_kind) else "只报"
+        verdict = ("pass" if _passes(ya) else "fail") if (judge and k == gate_kind) else "report only"
         L.append(
             "| %s | %d (%d) | %d / %d | %.1f / %.1f | %s | %s | %s | %s | %s |"
             % (
@@ -564,26 +564,26 @@ def fmt_gate(tab, judge=False, gate_kind="card_reward"):
     return "\n".join(L)
 
 
-ACT_SPLITS = (("全部幕", None), ("一幕", (1,)), ("二幕及以后", (2, 3)))
+ACT_SPLITS = (("all acts", None), ("Act 1", (1,)), ("Act 2+", (2, 3)))
 
 
 def side_by_side(G, Gp, kind="card_reward"):
     """One kind: every selector x act split, new metric (ya) and old metric (b1)."""
     L = [
-        "| 选取方式 | 幕 | 行数 (局) | 等行数 | 新指标 打过所在幕 Boss 差 (点) [95% 区间] | 新指标 IPS (点) [区间] | "
-        "旧指标 打过一幕 Boss 差 (点) [区间] | 旧指标 IPS (点) [区间] |",
+        "| Selector | Act | Rows (runs) | Equal rows | New metric beat current-act Boss diff (pts) [95% CI] | New metric IPS (pts) [CI] | "
+        "Old metric beat Act 1 Boss diff (pts) [CI] | Old metric IPS (pts) [CI] |",
         "|---|---|---|---|---|---|---|---|",
     ]
     for name, sel, rows in (
-        ("v1c (本版)", "model", G),
-        ("v1b 结构 (同数据重训)", "model_b", G),
-        ("策略网络首选 argmax probs", "policy", Gp),
-        ("全局选取率最高项", "global", G),
+        ("v1c (this version)", "model", G),
+        ("v1b architecture (retrained on same data)", "model_b", G),
+        ("policy net top pick argmax probs", "policy", Gp),
+        ("global highest pick-rate", "global", G),
     ):
         for an, acts in ACT_SPLITS:
             t = gate_tables(rows, sel, kinds=(kind,), acts=acts)[kind]
             if t is None:
-                L.append("| %s | %s | <20 行 | | | | | |" % (name, an))
+                L.append("| %s | %s | <20 rows | | | | | |" % (name, an))
                 continue
             L.append(
                 "| %s | %s | %d (%d) | %d | %s | %s | %s | %s |"
@@ -644,11 +644,11 @@ def sensitivity_md(m, fz, rows, names, dev):
                     }
                 )
     L.append(
-        "### 4a. 同类牌在攻击牌少 / 多的牌组下的分数差\n\n分 = 四里程碑平均概率; delta = 分(拿这张) - 分(跳过); "
-        "按幕内攻击牌占比三分位分组, 低 = 下三分之一, 高 = 上三分之一; r0 全部选牌行, 全量模型。\n"
+        "### 4a. Score difference for same-type cards under low / high attack-share decks\n\nscore = mean probability over the four milestones; delta = score(take this card) - score(skip); "
+        "grouped by in-act attack-share tertiles, low = bottom third, high = top third; r0 all card reward rows, full model.\n"
     )
     L.append(
-        "| 幕 | 候选牌类型 | 低攻击占比: 行数, 平均 delta | 高攻击占比: 行数, 平均 delta | 高 - 低 |\n|---|---|---|---|---|"
+        "| Act | Candidate card type | Low attack share: rows, mean delta | High attack share: rows, mean delta | High - low |\n|---|---|---|---|---|"
     )
     for act in (1, 2, 3):
         xs = [x for x in recs if x["act"] == act]
@@ -684,8 +684,8 @@ def sensitivity_md(m, fz, rows, names, dev):
                 byc[x["id"]][1].append(x["d"])
         top = sorted(byc, key=lambda k: -(len(byc[k][0]) + len(byc[k][1])))[:10]
         L.append(
-            "\n一幕, 出现最多的 10 张攻击牌 (同一张牌, 低 / 高攻击占比牌组):\n\n"
-            "| 牌 | 低: 行数, 平均 delta | 高: 行数, 平均 delta | 高 - 低 |\n|---|---|---|---|"
+            "\nAct 1, 10 most frequent attack cards (same card, low / high attack-share decks):\n\n"
+            "| Card | Low: rows, mean delta | High: rows, mean delta | High - low |\n|---|---|---|---|"
         )
         for k in top:
             lo, hi = byc[k]
@@ -702,8 +702,8 @@ def sensitivity_md(m, fz, rows, names, dev):
                     )
                 )
     L.append(
-        "\n### 4b. 跳过项随幕数变化 (r0 全部选牌行)\n\n| 幕 | 行数 | 模型首选=跳过 % | 平均 [分(跳过) - 最高牌分] | "
-        "策略网络首选=跳过 % | 实际选跳过 % |\n|---|---|---|---|---|---|"
+        "\n### 4b. Skip option by act (r0 all card reward rows)\n\n| Act | Rows | Model top = skip % | Mean [score(skip) - best card score] | "
+        "Policy net top = skip % | Actually chose skip % |\n|---|---|---|---|---|---|"
     )
     for act in (1, 2, 3):
         idx = [i for i, r in enumerate(cr) if r["act"] == act]
@@ -724,11 +724,11 @@ def sensitivity_md(m, fz, rows, names, dev):
             % (act, n, 100 * ms / n, gap / n, 100 * ps_ / n, 100 * act_s / n)
         )
     for title, cond in (
-        ("4c. 各英雄一幕前 5 层", lambda r: r["act"] == 1 and (r["fl"] or 99) <= 5),
-        ("4d. 各英雄二幕", lambda r: r["act"] == 2),
+        ("4c. Per hero, Act 1 first 5 floors", lambda r: r["act"] == 1 and (r["fl"] or 99) <= 5),
+        ("4d. Per hero, Act 2", lambda r: r["act"] == 2),
     ):
       L.append(
-        "\n### %s: 模型首选前 10 张牌与跳过率, 对照策略网络首选 (r0 选牌行, 括号内为当首选的次数)\n" % title
+        "\n### %s: model top-10 cards and skip rate vs policy net top pick (r0 card reward rows, parentheses = times as top pick)\n" % title
       )
       for ch in CHARS6:
         idx = [i for i, r in enumerate(cr) if r["ch"] == ch and cond(r)]
@@ -748,7 +748,7 @@ def sensitivity_md(m, fz, rows, names, dev):
             "%s (%d)" % (k, v) for k, v in pc.most_common(11) if k != "SKIP"
         )
         L.append(
-            "- %s (%d 行): 模型跳过 %.1f%%, 策略网络跳过 %.1f%%\n  - 模型前 10: %s\n  - 策略前 10: %s"
+            "- %s (%d rows): model skip %.1f%%, policy net skip %.1f%%\n  - model top 10: %s\n  - policy top 10: %s"
             % (
                 ch,
                 n,
@@ -779,8 +779,8 @@ def main():
     runs, rows, names, drop = load(a.data, a.debug_frac)
     log("loaded runs %d rows %d dropped %s" % (len(runs), len(rows), dict(drop)))
     rep.append(
-        "## 1. 数据统计\n\n- 装载时剔除的局: "
-        + (", ".join("%s %d" % kv for kv in sorted(drop.items())) or "无")
+        "## 1. Data statistics\n\n- Runs dropped at load time: "
+        + (", ".join("%s %d" % kv for kv in sorted(drop.items())) or "none")
         + "\n\n"
         + stats_md(runs, rows)
     )
@@ -794,7 +794,7 @@ def main():
     n_par = sum(p.numel() for p in SimValue(len(voc.itos), n_cross=N_CROSS).parameters())
     n_par_b = sum(p.numel() for p in SimValue(len(voc.itos)).parameters())
     rep.append(
-        "\n## 2. 模型\n\n- 参数量 v1c %d / v1b 结构 %d; 词表 %d; 训练行 %d (r0 %d, 小测 %d)。"
+        "\n## 2. Model\n\n- Params v1c %d / v1b architecture %d; vocab %d; training rows %d (r0 %d, small test %d)."
         % (
             n_par,
             n_par_b,
@@ -806,8 +806,8 @@ def main():
     )
     na = collections.Counter(b.act.tolist())
     rep.append(
-        "- 幕权重 (v1c, w = min(5, 一幕行数 / 该幕行数), 全部训练行): "
-        + "; ".join("%d 幕 %d 行 权重 %.2f" % (x, na[x], b.w_act[x]) for x in (1, 2, 3))
+        "- Act weights (v1c, w = min(5, Act 1 rows / that act's rows), all training rows): "
+        + "; ".join("act %d %d rows weight %.2f" % (x, na[x], b.w_act[x]) for x in (1, 2, 3))
     )
     inner = np.array([zlib.crc32(("v" + x).encode()) % 10 == 0 for x in b.run])
     rows_r0_by_fold = collections.defaultdict(list)
@@ -880,68 +880,68 @@ def main():
     Yh, Ph, Pbh = (np.concatenate(held[k]) for k in ("y", "p", "pb"))
     Ah = np.concatenate(held["act"])
     rep.append(
-        "- v1c 结构: v1b 的元素集合 + 2 层自注意力不变; 标量后接 %d 个交叉特征 (选后牌组 攻击 / 技能 / 能力 占比; "
-        "选后基础打击+防御占比, 基础打击张数 / 5, 基础防御张数 / 5; 候选加入牌类型独热 (攻击 / 技能 / 能力 / 其他); "
-        "候选删除牌类型独热; 选前牌组与加入牌同类型张数 / 15 及占比; 选前已有同名牌张数 / 3; 删除的是否基础打击/防御; "
-        "加入牌类型 x 选前牌组三类型占比 (3x3); 加入牌费用 / 3; 牌组无增删标志; 求解器档位 (Low 0 / Medium 1/3 / "
-        "High 2/3 / VeryHigh 1))。交叉特征 + 4 个嵌入余弦汇总 (加入牌 vs 牌组每张牌: 平均 / 最大; 删除牌同) 经单独 MLP "
-        "直接进读出层 (与上下文元素输出、均值池化拼接); 交叉特征也进上下文元素的标量 MLP。" % N_CROSS
+        "- v1c architecture: v1b element set + 2-layer self-attention unchanged; scalars followed by %d cross features (post-choice deck attack / skill / power share; "
+        "post-choice basic Strike+Defend share, basic Strike count / 5, basic Defend count / 5; candidate added card type one-hot (attack / skill / power / other); "
+        "candidate removed card type one-hot; pre-choice deck count of added card's type / 15 and share; pre-choice copies of same-name card / 3; whether removed card is basic Strike/Defend; "
+        "added card type x pre-choice deck three-type shares (3x3); added card cost / 3; deck unchanged flag; solver tier (Low 0 / Medium 1/3 / "
+        "High 2/3 / VeryHigh 1)). Cross features + 4 embedding cosine summaries (added card vs each deck card: mean / max; same for removed card) go through a separate MLP "
+        "straight into the readout layer (concatenated with context element output and mean pooling); cross features also enter the context element scalar MLP." % N_CROSS
     )
     rep.append(
-        "- 训练: AdamW lr 2e-3 OneCycle, batch 512, 最多 %d 轮, 内部验证 (训练折中按局 10%%) 早停 3 轮 "
-        "(v1c 验证损失同样按幕加权); 设备 %s。v1b 结构 = 同数据、同折、同种子, 不加交叉特征 / 幕权重 / 档位。"
+        "- Training: AdamW lr 2e-3 OneCycle, batch 512, up to %d epochs, internal validation (10%% of training fold by run) early stop 3 epochs "
+        "(v1c validation loss also act-weighted); device %s. v1b architecture = same data, same folds, same seed, without cross features / act weights / tier."
         % (a.max_ep, dev)
     )
-    for nm, PP in (("v1c", Ph), ("v1b 结构", Pbh)):
+    for nm, PP in (("v1c", Ph), ("v1b architecture", Pbh)):
         rep.append(
-            "- 交叉拟合留出 %s (r0 全部行, 五折合并, 被选项选后局面): " % nm
+            "- Cross-fit held-out %s (all r0 rows, five folds merged, post-choice state of chosen option): " % nm
             + ", ".join(
                 "%s AUC %.3f" % (k, auc(Yh[:, i], PP[:, i])) for i, k in enumerate(MS)
             )
-            + "; 到达层数 MAE %.2f" % float(np.mean(np.abs(Yh[:, 4] * 50 - PP[:, 4])))
-            + "; 所在幕 Boss AUC 分幕: "
+            + "; floors reached MAE %.2f" % float(np.mean(np.abs(Yh[:, 4] * 50 - PP[:, 4])))
+            + "; current-act Boss AUC by act: "
             + ", ".join(
-                "%d 幕 %.3f" % (x, auc(Yh[Ah == x, x - 1], PP[Ah == x, x - 1]))
+                "act %d %.3f" % (x, auc(Yh[Ah == x, x - 1], PP[Ah == x, x - 1]))
                 for x in (1, 2, 3)
             )
         )
     rep.append(
-        "- 各折轮数 / 最好内部验证损失 (v1c | v1b 结构): "
+        "- Epochs / best internal validation loss per fold (v1c | v1b architecture): "
         + "; ".join(
-            "折%d %d轮 %.4f | %d轮 %.4f"
+            "fold%d %dep %.4f | %dep %.4f"
             % (f, len(h), min(x[2] for x in h), len(hb), min(x[2] for x in hb))
             for f, (h, hb) in hist_all.items()
         )
     )
     Gp = [x for x in G if x["pol_ok"]]
     rep.append(
-        "\n## 3. 离线闸门 (只用 r0 均匀随机探索行且候选 > 1, 五折交叉拟合; 差值 = 等 - 不等, 单位百分点 / 层; "
-        "按局自助 2000 次; 新指标 = 打过决策所在幕的 Boss)\n"
+        "\n## 3. Offline gate (r0 uniform-random exploration rows with candidates > 1 only, five-fold cross-fit; diff = equal - not equal, in percentage points / floors; "
+        "2000 run-level bootstrap resamples; new metric = beat the Boss of the decision's act)\n"
     )
     rep.append(
-        "### 3a. 闸门 (v1c 最高分项), 两台合计, 全部幕\n\n" + fmt_gate(gate_tables(G, "model"), judge=True)
+        "### 3a. Gate (v1c highest-score option), both machines combined, all acts\n\n" + fmt_gate(gate_tables(G, "model"), judge=True)
     )
     for an, acts in ACT_SPLITS[1:]:
         rep.append(
-            "\n### 3a-%s. 同上, 只 %s 的行 (只报)\n\n" % (an, an)
+            "\n### 3a-%s. Same, only %s rows (report only)\n\n" % (an, an)
             + fmt_gate(gate_tables(G, "model", acts=acts))
         )
     for mach in sorted({x["m"] for x in G}):
         rep.append(
-            "\n### 3a-%s. 同上, 只 %s, 全部幕 (只报)\n\n" % (mach, mach)
+            "\n### 3a-%s. Same, only %s, all acts (report only)\n\n" % (mach, mach)
             + fmt_gate(gate_tables(G, "model", machine=mach))
         )
     rep.append(
-        "\n### 3b. 选牌并排对比 (同一批闸门行; 策略网络行 = 有 probs 的行)\n\n" + side_by_side(G, Gp)
+        "\n### 3b. Card reward side-by-side (same gate rows; policy net rows = rows with probs)\n\n" + side_by_side(G, Gp)
     )
     rep.append(
-        "\n### 3c. v1b 结构 (同数据重训), 全部幕, 各类\n\n" + fmt_gate(gate_tables(G, "model_b"))
+        "\n### 3c. v1b architecture (retrained on same data), all acts, per kind\n\n" + fmt_gate(gate_tables(G, "model_b"))
     )
     rep.append(
-        "\n### 3d. 对照 (a): 策略网络首选 (argmax probs), 全部幕, 各类\n\n" + fmt_gate(gate_tables(Gp, "policy"))
+        "\n### 3d. Baseline (a): policy net top pick (argmax probs), all acts, per kind\n\n" + fmt_gate(gate_tables(Gp, "policy"))
     )
     rep.append(
-        "\n### 3e. 对照 (b): 全局选取率最高项 (训练折 r0 全部行 被选次数 / 出现次数), 全部幕, 各类\n\n"
+        "\n### 3e. Baseline (b): global highest pick-rate option (times chosen / times shown over all r0 rows in training folds), all acts, per kind\n\n"
         + fmt_gate(gate_tables(G, "global"))
     )
     json.dump(G, open(os.path.join(a.out, "gate_rows.json"), "w"))
@@ -971,7 +971,7 @@ def main():
         indent=1,
     )
     rep.append(
-        "\n## 4. 牌组敏感性与行为 (只报, v1c 全量模型)\n\n"
+        "\n## 4. Deck sensitivity and behaviour (report only, v1c full model)\n\n"
         + sensitivity_md(full, fz, rows, names, dev)
     )
     open(os.path.join(a.out, "report.md"), "w").write("\n".join(rep) + "\n")

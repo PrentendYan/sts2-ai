@@ -370,7 +370,7 @@ public static class UiLocator
 }
 
 /// <summary>
-/// Frames on the game's own UI: the recommended action pulses in gold with a badge "推荐 62%", the next ones get a small
+/// Frames on the game's own UI: the recommended action pulses in gold with a badge "best 62%", the next ones get a small
 /// badge with their probability; a card's target is framed too. Drawn on a CanvasLayer of the mod (just under the HUD),
 /// mouse-transparent, positions read from the game nodes every frame (map scrolling, hand animations).
 /// </summary>

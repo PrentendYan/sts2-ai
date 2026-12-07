@@ -70,14 +70,14 @@ def ci(t):
     return (
         "%+.2f [%+.2f, %+.2f]" % (100 * t["diff"], 100 * t["lo"], 100 * t["hi"])
         if t
-        else "<20 行"
+        else "<20 rows"
     )
 
 
 def table(Gs):
     L = [
-        "| 类别 | 行数 (局) | 打分器 v3 差 [95% 区间] | 打分器 v2 (全量模型) 差 [区间] | 策略网络首选 差 [区间] (行数) | "
-        "全局选取率最高项 差 [区间] | v3 - v2 (点) | v3 - 策略网络 (点) |",
+        "| Kind | Rows (runs) | Scorer v3 diff [95% CI] | Scorer v2 (full model) diff [CI] | Policy net top pick diff [CI] (rows) | "
+        "Global highest pick-rate diff [CI] | v3 - v2 (pts) | v3 - policy net (pts) |",
         "|---|---|---|---|---|---|---|---|",
     ]
     for k in KINDS7:
@@ -90,7 +90,7 @@ def table(Gs):
             tab(g, "global"),
         )
         if t3 is None:
-            L.append("| %s | <20 行 | | | | | | |" % k)
+            L.append("| %s | <20 rows | | | | | | |" % k)
             continue
         L.append(
             "| %s | %d (%d) | %s | %s | %s (%d) | %s | %+.2f | %s |"
@@ -112,26 +112,26 @@ def table(Gs):
 
 new = [x for x in G if not x["in_v2"]]
 md = [
-    "## v3 / v2 同批数据闸门对照 (指标 = 打过决策所在幕的 Boss, 差 = 随机选中项与首选相等 - 不等, 点; 按局自助 2000 次; 只报)",
+    "## v3 / v2 gate comparison on the same data (metric = beat the Boss of the decision's act, diff = random pick equals top pick - not equal, pts; 2000 run-level bootstrap resamples; report only)",
     "",
-    "- v3 = out_v3 五折交叉拟合 (留出); v2 = out_v2/model 全量模型直接打分。v2 训练用过 data_v2 的局 (在样本内, 对 v2 偏有利);"
-    " 表 B 只留 data_v2 里没有的局, 对两者都是样本外。",
-    "- 闸门行 %d (局 %d), 其中 data_v2 里已有的局的行 %d, 新局的行 %d。"
+    "- v3 = out_v3 five-fold cross-fit (held-out); v2 = out_v2/model full model scoring directly. v2 was trained on data_v2 runs (in-sample, favours v2);"
+    " table B keeps only runs not in data_v2, out-of-sample for both.",
+    "- Gate rows %d (runs %d), of which rows from runs already in data_v2 %d, rows from new runs %d."
     % (len(G), len({x["r"] for x in G}), len(G) - len(new), len(new)),
     "",
-    "### A. 全部闸门行",
+    "### A. All gate rows",
     "",
     table(G),
     "",
-    "### B. 只新局 (不在 data_v2, 两个模型都没见过)",
+    "### B. New runs only (not in data_v2, unseen by both models)",
     "",
     table(new),
     "",
-    "### C. 只 30 秒档局 (VeryHigh / 30000), 全部",
+    "### C. 30 s tier runs only (VeryHigh / 30000), all",
     "",
     table([x for x in G if x["s30"]]),
     "",
-    "### D. 只 30 秒档新局",
+    "### D. 30 s tier new runs only",
     "",
     table([x for x in new if x["s30"]]),
     "",

@@ -1,4 +1,4 @@
-内容先验按特征名对齐：1072 列 → 1196 列，对上 1070 列，新特征 126 列补 0，旧版独有 2 列丢掉
-词表 2286 → 2559 项：新增 ID 的嵌入行已清零（其中 30 个旧版记 <unk> 的取 <unk> 那一行）
-版本 54603，本分片 250 局待打
-03:55:43 进阶 10：250 局，通关 179，用时 974 秒
+Content prior aligned by feature name: 1072 cols -> 1196 cols, 1070 cols matched, 126 new feature cols zero-filled, 2 old-only cols dropped
+Vocab 2286 -> 2559 entries: embedding rows for new IDs zeroed (30 IDs that were <unk> in the old version take the <unk> row)
+Version 54603, 250 games to play in this shard
+03:55:43 Ascension 10: 250 games, 179 wins, 974 s elapsed

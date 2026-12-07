@@ -1,5 +1,5 @@
 
-### IRONCLAD (一幕 1-5 层选牌, 首选率 = 被选次数/出现次数, 括号 = 出现次数)
+### IRONCLAD (Act 1 floors 1-5 card reward, pick rate = times picked / times offered, parentheses = times offered)
 | card | H all | H win | P | V | I |
 |---|---|---|---|---|---|
 | POMMEL_STRIKE | 51% (6649) | 51% (1233) | 81% (32) | 38% (29) | 89% (36) |
@@ -23,7 +23,7 @@
 | IRON_WAVE | 12% (6898) | 11% (1336) | 53% (15) | 0% (14) | 0% (14) |
 | CINDER | 15% (6818) | 15% (1249) | 0% (14) | 0% (13) | 0% (11) |
 
-### SILENT (一幕 1-5 层选牌, 首选率 = 被选次数/出现次数, 括号 = 出现次数)
+### SILENT (Act 1 floors 1-5 card reward, pick rate = times picked / times offered, parentheses = times offered)
 | card | H all | H win | P | V | I |
 |---|---|---|---|---|---|
 | BLADE_DANCE | 38% (7245) | 42% (1491) | 0% (31) | 70% (33) | 45% (31) |
@@ -47,7 +47,7 @@
 | FLICK_FLACK | 26% (7116) | 17% (1332) | 0% (17) | 0% (15) | 0% (15) |
 | ESCAPE_PLAN | 41% (2068) | 42% (402) | 0% (14) | 88% (16) | 100% (14) |
 
-### DEFECT (一幕 1-5 层选牌, 首选率 = 被选次数/出现次数, 括号 = 出现次数)
+### DEFECT (Act 1 floors 1-5 card reward, pick rate = times picked / times offered, parentheses = times offered)
 | card | H all | H win | P | V | I |
 |---|---|---|---|---|---|
 | UPROAR | 22% (4999) | 19% (662) | 85% (26) | 0% (26) | 0% (34) |
@@ -71,7 +71,7 @@
 | COLD_SNAP | 40% (4966) | 51% (702) | 93% (14) | 40% (15) | 12% (16) |
 | BOOST_AWAY | 32% (5079) | 37% (675) | 6% (17) | 77% (13) | 54% (13) |
 
-### REGENT (一幕 1-5 层选牌, 首选率 = 被选次数/出现次数, 括号 = 出现次数)
+### REGENT (Act 1 floors 1-5 card reward, pick rate = times picked / times offered, parentheses = times offered)
 | card | H all | H win | P | V | I |
 |---|---|---|---|---|---|
 | REFINE_BLADE | 35% (4350) | 41% (758) | 0% (28) | 7% (30) | 0% (31) |
@@ -95,7 +95,7 @@
 | CLOAK_OF_STARS | 22% (4534) | 23% (788) | 0% (20) | 24% (21) | 0% (17) |
 | PHOTON_CUT | 14% (4549) | 12% (820) | 29% (21) | 0% (15) | 0% (17) |
 
-### NECROBINDER (一幕 1-5 层选牌, 首选率 = 被选次数/出现次数, 括号 = 出现次数)
+### NECROBINDER (Act 1 floors 1-5 card reward, pick rate = times picked / times offered, parentheses = times offered)
 | card | H all | H win | P | V | I |
 |---|---|---|---|---|---|
 | BLIGHT_STRIKE | 14% (4067) | 7% (656) | 24% (33) | 0% (37) | 0% (37) |
@@ -119,7 +119,7 @@
 | POKE | 24% (3995) | 27% (658) | 71% (17) | 0% (16) | 0% (17) |
 | DEFILE | 24% (4101) | 23% (674) | 94% (16) | 0% (13) | 0% (12) |
 
-### FOOL (一幕 1-5 层选牌, 首选率 = 被选次数/出现次数, 括号 = 出现次数)
+### FOOL (Act 1 floors 1-5 card reward, pick rate = times picked / times offered, parentheses = times offered)
 | card | H all | H win | P | V | I |
 |---|---|---|---|---|---|
 | KI_HOP | 39% (23) | 20% (5) | 12% (32) | 0% (26) | 0% (31) |
