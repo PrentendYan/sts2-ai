@@ -111,4 +111,6 @@ Note: machine labels in data/course_rl were renamed (file name prefixes and the 
 
 ## License
 
-No license has been chosen yet.
+The code, documentation and results in this repository are released under the [MIT License](LICENSE).
+
+Third-party components keep their own licenses: the SpireAdvisor mod sources and package under `mod/` (see `mod/packaging/LICENSE-SpireAdvisor.txt`) and SpireNet (see `mod/packaging/LICENSE-SpireNet.txt`). Slay the Spire 2 and its assets are (c) Mega Crit and are not covered by this license.
